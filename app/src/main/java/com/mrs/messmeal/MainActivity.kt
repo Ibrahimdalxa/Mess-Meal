@@ -105,7 +105,7 @@ class MainActivity : Activity() {
         const val EXTRA_TOTAL = 3680.0          // fixed every month: 3500 + 180
         const val EXTRA_SHARE = EXTRA_TOTAL / 9 // 408.888..., same for everyone
         const val MAX_MEMBERS = 9
-        const val APP_VERSION = "1.5.0"
+        const val APP_VERSION = "1.5.1"
         const val GITHUB_LATEST_RELEASE =
             "https://api.github.com/repos/Ibrahimdalxa/Mess-Meal/releases/latest"
         val DHAKA: ZoneId = ZoneId.of("Asia/Dhaka")

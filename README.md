@@ -10,7 +10,7 @@ personal summary (meal rate, My Due, Due to Me). Extra cost is fixed at
 ৳3,680/month, split equally (৳408.89 per member).
 
 - Package: `com.mrs.messmeal`
-- Version: 1.5.0
+- Version: 1.5.1
 - Min Android: 8.0 (API 26)
 
 ## Build with GitHub Actions (Mr. S's flow)
@@ -28,7 +28,7 @@ personal summary (meal rate, My Due, Due to Me). Extra cost is fixed at
    and install `app-debug.apk` on the phone (allow "install unknown apps"
    for your browser/file manager if asked).
 
-## What's new in v1.5.0
+## What's new in v1.5.1 (unslop UI, same features as v1.5.0)
 
 - Professional UI redesign (Mr. S tested v1.1.0 and asked for it):
   proper status-bar insets (header no longer overlaps the clock),
@@ -44,7 +44,7 @@ personal summary (meal rate, My Due, Due to Me). Extra cost is fixed at
   green U-arc underneath. Identity kept: purple/teal/mint/steel-blue and
   the black square check boxes (now filled teal when checked).
 - All logic unchanged: Supabase accounts, locks, update check, math.
-- Release tag for this version: `v1.5.0` (aligns with in-app version,
+- Release tag for this version: `v1.5.1` (aligns with in-app version,
   so Check for update settles on "latest version").
 
 ## What's new in v1.1.0
