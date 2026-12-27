@@ -10,7 +10,7 @@ personal summary (meal rate, My Due, Due to Me). Extra cost is fixed at
 ৳3,680/month, split equally (৳408.89 per member).
 
 - Package: `com.mrs.messmeal`
-- Version: 1.0.0
+- Version: 1.1.0
 - Min Android: 8.0 (API 26)
 
 ## Build with GitHub Actions (Mr. S's flow)
@@ -27,6 +27,36 @@ personal summary (meal rate, My Due, Due to Me). Extra cost is fixed at
 6. When it finishes, download the **Mess-Meal-debug** artifact, unzip it,
    and install `app-debug.apk` on the phone (allow "install unknown apps"
    for your browser/file manager if asked).
+
+## What's new in v1.1.0
+
+- Professional date control: tap the DD/MM/YYYY boxes for a calendar
+  picker, or step one day with the ◀ ▶ arrows (My Sheet + Dashboard).
+- Meal lock: Morning/Lunch/Dinner can be checked or unchecked for
+  **today and future days only** (Bangladesh time). Past days are locked
+  in the app and in Supabase (`LOCKED_PAST_DAY`).
+- Bazar lock: submission and delete are open for the **running month and
+  future months only**. Past months are locked in the app and in
+  Supabase (`LOCKED_PAST_MONTH`).
+- **Check for update** button (My Sheet + Summary, shows current
+  version): checks the latest GitHub Release of `Ibrahimdalxa/Mess-Meal`
+  and offers the new APK download when a newer version exists.
+
+## Update / release flow
+
+1. Muse pushes the new code to `main` (workflow file paste is the
+   owner's step, as before).
+2. Owner runs the one-time SQL update for this version in the Supabase
+   SQL Editor (v1.1.0: `supabase-update-v1.1.sql` — date locks).
+3. Owner creates a release tag matching the app version, e.g. `v1.1.0`
+   (GitHub → Releases → Draft a new release → tag `v1.1.0` → Publish),
+   **or** just pushes the tag. The workflow then builds the APK and
+   attaches `Mess-Meal-v1.1.0.apk` to that release automatically.
+4. Members tap **Check for update** inside the app and download/install
+   the new APK over the old one. (Debug signing key is generated per
+   CI build, so if install-over fails with a signature error, uninstall
+   the old app first — account and data are safe in Supabase, just log
+   in again.)
 
 ## Notes
 

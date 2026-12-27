@@ -2,7 +2,10 @@ package com.mrs.messmeal
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.DatePickerDialog
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -32,7 +35,12 @@ import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -56,7 +64,14 @@ class MainActivity : Activity() {
         const val EXTRA_TOTAL = 3680.0          // fixed every month: 3500 + 180
         const val EXTRA_SHARE = EXTRA_TOTAL / 9 // 408.888..., same for everyone
         const val MAX_MEMBERS = 9
+        const val APP_VERSION = "1.1.0"
+        const val GITHUB_LATEST_RELEASE =
+            "https://api.github.com/repos/Ibrahimdalxa/Mess-Meal/releases/latest"
+        val DHAKA: ZoneId = ZoneId.of("Asia/Dhaka")
     }
+
+    /** Today in Bangladesh time — the lock rules follow Dhaka dates. */
+    private fun todayDhaka(): LocalDate = LocalDate.now(DHAKA)
 
     data class Member(val id: String, val name: String)
     data class MonthData(
@@ -76,10 +91,10 @@ class MainActivity : Activity() {
     private var memberName: String? = null
     private var pinHash: String? = null
 
-    private var myDate: LocalDate = LocalDate.now()
-    private var dashDate: LocalDate = LocalDate.now()
-    private var fullMonth: YearMonth = YearMonth.now()
-    private var sumMonth: YearMonth = YearMonth.now()
+    private var myDate: LocalDate = LocalDate.now(ZoneId.of("Asia/Dhaka"))
+    private var dashDate: LocalDate = LocalDate.now(ZoneId.of("Asia/Dhaka"))
+    private var fullMonth: YearMonth = YearMonth.now(ZoneId.of("Asia/Dhaka"))
+    private var sumMonth: YearMonth = YearMonth.now(ZoneId.of("Asia/Dhaka"))
 
     private var myMorning = false
     private var myLunch = false
@@ -176,12 +191,14 @@ class MainActivity : Activity() {
 
     // ---------------- UI building blocks (per UI sheet) ----------------
 
-    private fun roundedBg(color: Int, radiusDp: Int, strokeDp: Int = 0): GradientDrawable =
+    private fun roundedBg(
+        color: Int, radiusDp: Int, strokeDp: Int = 0, strokeColor: Int = Color.BLACK
+    ): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
             setColor(color)
-            if (strokeDp > 0) setStroke(dp(strokeDp), Color.BLACK)
+            if (strokeDp > 0) setStroke(dp(strokeDp), strokeColor)
         }
 
     private fun header(title: String): TextView = TextView(this).apply {
@@ -233,14 +250,20 @@ class MainActivity : Activity() {
         addView(right)
     }
 
-    private fun squareBox(text: String, textColor: Int, textSize: Float = 34f): TextView =
+    private fun squareBox(
+        text: String, textColor: Int, textSize: Float = 34f, locked: Boolean = false
+    ): TextView =
         TextView(this).apply {
             this.text = text
             this.textSize = textSize
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(textColor)
+            setTextColor(if (locked) Color.parseColor("#8A8A8A") else textColor)
             gravity = Gravity.CENTER
-            background = roundedBg(Color.WHITE, 0, 5)
+            background = if (locked) {
+                roundedBg(Color.parseColor("#E8E8E8"), 0, 5, Color.parseColor("#9E9E9E"))
+            } else {
+                roundedBg(Color.WHITE, 0, 5)
+            }
             layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
         }
 
@@ -276,57 +299,76 @@ class MainActivity : Activity() {
             ).apply { topMargin = dp(8); bottomMargin = dp(16) }
         }
 
-    /** Date pill + DD MM YYYY black boxes. Calls onChange when a full valid date is typed. */
+    /**
+     * Professional date control: Date pill + DD MM YYYY black boxes (UI-sheet look).
+     * Tapping the boxes opens a calendar DatePickerDialog; ◀ ▶ step one day.
+     * Only real calendar dates can be selected.
+     */
     private fun dateRow(initial: LocalDate, onChange: (LocalDate) -> Unit): LinearLayout {
+        var current = initial
         val r = row()
         r.addView(pill("Date"))
-        val boxes = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(14), 0, 0, 0)
-        }
-        fun box(value: String, widthDp: Int): EditText = EditText(this).apply {
-            setText(value)
-            textSize = 18f
+
+        fun box(widthDp: Int): TextView = TextView(this).apply {
+            textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.BLACK)
             gravity = Gravity.CENTER
             background = roundedBg(Color.WHITE, 0, 4)
-            inputType = InputType.TYPE_CLASS_NUMBER
             layoutParams = LinearLayout.LayoutParams(dp(widthDp), dp(48)).apply {
                 leftMargin = -dp(4)
             }
             setPadding(0, 0, 0, 0)
+            isClickable = true
+            isFocusable = true
         }
-        val dd = box("%02d".format(initial.dayOfMonth), 56)
-        val mm = box("%02d".format(initial.monthValue), 56)
-        val yyyy = box(initial.year.toString(), 80)
-        boxes.addView(dd); boxes.addView(mm); boxes.addView(yyyy)
-        r.addView(boxes)
-
-        var lastSent = initial
-        val watcher = object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                if (dd.text.length < 1 || mm.text.length < 1 || yyyy.text.length < 4) return
-                try {
-                    val date = LocalDate.of(
-                        yyyy.text.toString().toInt(),
-                        mm.text.toString().toInt(),
-                        dd.text.toString().toInt()
-                    )
-                    if (date != lastSent) {
-                        lastSent = date
-                        onChange(date)
-                    }
-                } catch (e: Exception) {
-                    // incomplete/invalid date while typing: wait
-                }
+        val dd = box(46)
+        val mm = box(46)
+        val yyyy = box(70)
+        fun paint() {
+            dd.text = "%02d".format(current.dayOfMonth)
+            mm.text = "%02d".format(current.monthValue)
+            yyyy.text = current.year.toString()
+        }
+        fun select(date: LocalDate) {
+            if (date != current) {
+                current = date
+                paint()
+                onChange(date)
             }
         }
-        dd.addTextChangedListener(watcher)
-        mm.addTextChangedListener(watcher)
-        yyyy.addTextChangedListener(watcher)
+        fun openPicker() {
+            DatePickerDialog(
+                this,
+                { _, year, month, day -> select(LocalDate.of(year, month + 1, day)) },
+                current.year, current.monthValue - 1, current.dayOfMonth
+            ).show()
+        }
+        dd.setOnClickListener { openPicker() }
+        mm.setOnClickListener { openPicker() }
+        yyyy.setOnClickListener { openPicker() }
+
+        fun arrow(text: String, delta: Long): Button = Button(this).apply {
+            this.text = text
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(BLUE)
+            isAllCaps = false
+            background = roundedBg(Color.WHITE, 0, 4)
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(48))
+            setPadding(0, 0, 0, 0)
+            setOnClickListener { select(current.plusDays(delta)) }
+        }
+
+        val boxes = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(8), 0, dp(4), 0)
+        }
+        boxes.addView(dd); boxes.addView(mm); boxes.addView(yyyy)
+        r.addView(arrow("◀", -1))
+        r.addView(boxes)
+        r.addView(arrow("▶", 1))
+        paint()
         return r
     }
 
@@ -496,31 +538,70 @@ class MainActivity : Activity() {
             setOnClickListener { logout() }
         })
         content.addView(who)
+        content.addView(updateRow())
 
         content.addView(dateRow(myDate) { date ->
             myDate = date
             showMySheet()
         })
 
+        // Meal lock: past days are read-only (already saved in the table).
+        val mealLocked = myDate.isBefore(todayDhaka())
+        // Bazar lock: past months are read-only; running/future months open.
+        val bazarLocked = YearMonth.from(myDate)
+            .isBefore(YearMonth.now(DHAKA))
+
         val boxes = HashMap<String, TextView>()
         for ((key, text) in listOf(
             "morning" to "Morning", "lunch" to "Lunch", "dinner" to "Dinner"
         )) {
-            val box = squareBox("", CHECK_GREEN)
-            box.setOnClickListener { toggleMeal(key, boxes) }
+            val box = squareBox("", CHECK_GREEN, locked = mealLocked)
+            box.setOnClickListener {
+                if (mealLocked) {
+                    toast("🔒 Previous day locked — meals can be changed for today and future days only.")
+                } else {
+                    toggleMeal(key, boxes)
+                }
+            }
             boxes[key] = box
             content.addView(spacerRow(label(text), box))
         }
         content.addView(
             note(
-                "Tap a box to checkmark your meal. It saves automatically with the date. " +
-                    "Morning counts as 0.5 meal, Lunch and Dinner as 1 each."
+                if (mealLocked) {
+                    "🔒 Previous day locked. This day is already saved — " +
+                        "meals can be checked or unchecked for today and future days only."
+                } else {
+                    "Tap a box to checkmark your meal. It saves automatically with the date. " +
+                        "Morning counts as 0.5 meal, Lunch and Dinner as 1 each."
+                }
             )
         )
 
-        val bazarBtn = bigButton("submit bazar list", Color.WHITE, Color.BLACK)
-        bazarBtn.setOnClickListener { openBazarSheet() }
+        val bazarBtn = if (bazarLocked) {
+            bigButton(
+                "submit bazar list 🔒",
+                Color.parseColor("#E8E8E8"), Color.parseColor("#8A8A8A")
+            )
+        } else {
+            bigButton("submit bazar list", Color.WHITE, Color.BLACK)
+        }
+        bazarBtn.setOnClickListener {
+            if (bazarLocked) {
+                toast("🔒 Previous month locked — bazar can be submitted for the running month and future months only.")
+            } else {
+                openBazarSheet()
+            }
+        }
         content.addView(bazarBtn)
+        if (bazarLocked) {
+            content.addView(
+                note(
+                    "🔒 Previous month locked. Bazar submission is open for " +
+                        "the running month and future months."
+                )
+            )
+        }
 
         val bazarTitle = label("", 21f)
         val bazarList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -563,15 +644,19 @@ class MainActivity : Activity() {
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 )
                 val entryId = entry.optString("id")
-                entryRow.addView(Button(this).apply {
-                    text = "Delete"
-                    textSize = 15f
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.parseColor("#C0392B"))
-                    isAllCaps = false
-                    background = null
-                    setOnClickListener { deleteBazar(entryId) }
-                })
+                if (bazarLocked) {
+                    entryRow.addView(label("🔒", 15f))
+                } else {
+                    entryRow.addView(Button(this).apply {
+                        text = "Delete"
+                        textSize = 15f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.parseColor("#C0392B"))
+                        isAllCaps = false
+                        background = null
+                        setOnClickListener { deleteBazar(entryId) }
+                    })
+                }
                 bazarList.addView(entryRow)
             }
             bazarTitle.text =
@@ -586,6 +671,10 @@ class MainActivity : Activity() {
     }
 
     private fun toggleMeal(key: String, boxes: Map<String, TextView>) {
+        if (myDate.isBefore(todayDhaka())) {
+            toast("🔒 Previous day locked — meals can be changed for today and future days only.")
+            return
+        }
         if (savingMeal) return
         when (key) {
             "morning" -> myMorning = !myMorning
@@ -607,7 +696,11 @@ class MainActivity : Activity() {
             savingMeal = false
         }, fail = { msg ->
             savingMeal = false
-            toast("Could not save meal: $msg")
+            if (msg.contains("LOCKED_PAST_DAY")) {
+                toast("🔒 Previous day locked — that date can no longer be changed.")
+            } else {
+                toast("Could not save meal: $msg")
+            }
             showMySheet()
         })
     }
@@ -628,6 +721,13 @@ class MainActivity : Activity() {
                 }, done = {
                     toast("Bazar entry deleted.")
                     showMySheet()
+                }, fail = { msg ->
+                    if (msg.contains("LOCKED_PAST_MONTH")) {
+                        toast("🔒 Previous month locked — that bazar entry can no longer be deleted.")
+                        showMySheet()
+                    } else {
+                        toast(msg)
+                    }
                 })
             }
             .setNegativeButton("Cancel", null)
@@ -636,6 +736,10 @@ class MainActivity : Activity() {
 
     /** Bottom-sheet-style bazar dialog: item rows, live total, submit. */
     private fun openBazarSheet() {
+        if (YearMonth.from(myDate).isBefore(YearMonth.now(DHAKA))) {
+            toast("🔒 Previous month locked — bazar can be submitted for the running month and future months only.")
+            return
+        }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(14), dp(18), dp(10))
@@ -749,10 +853,126 @@ class MainActivity : Activity() {
                 }, done = {
                     toast("Bazar submitted ✓ Total ${money(total)}")
                     showMySheet()
+                }, fail = { msg ->
+                    if (msg.contains("LOCKED_PAST_MONTH")) {
+                        toast("🔒 Previous month locked — bazar can be submitted for the running month and future months only.")
+                        showMySheet()
+                    } else {
+                        toast(msg)
+                    }
                 })
             }
         }
         dialog.show()
+    }
+
+    // ---------------- In-app update check (GitHub Releases) ----------------
+
+    /** Version label + "Check for update" button, in UI-sheet style. */
+    private fun updateRow(): LinearLayout {
+        val r = row()
+        r.addView(
+            label("Version $APP_VERSION", 16f),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        r.addView(Button(this).apply {
+            text = "Check for update"
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#06382A"))
+            isAllCaps = false
+            background = roundedBg(TEAL, 999, 4)
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            setOnClickListener { checkForUpdate() }
+        })
+        return r
+    }
+
+    /** Compare dotted versions; returns >0 if a is newer than b. */
+    private fun compareVersions(a: String, b: String): Int {
+        fun parts(v: String): List<Int> = v.trim().removePrefix("v").removePrefix("V")
+            .split(".").map { part ->
+                part.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
+            }
+        val pa = parts(a)
+        val pb = parts(b)
+        for (i in 0 until max(pa.size, pb.size)) {
+            val x = pa.getOrElse(i) { 0 }
+            val y = pb.getOrElse(i) { 0 }
+            if (x != y) return x - y
+        }
+        return 0
+    }
+
+    private fun checkForUpdate() {
+        var noRelease = false
+        var latestTag = ""
+        var releaseNotes = ""
+        var downloadUrl = ""
+        async("Checking for update…", work = {
+            val conn = URL(GITHUB_LATEST_RELEASE).openConnection() as HttpURLConnection
+            try {
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 15000
+                conn.readTimeout = 20000
+                conn.setRequestProperty("User-Agent", "Mess-Meal-Android/$APP_VERSION")
+                conn.setRequestProperty("Accept", "application/vnd.github+json")
+                val code = conn.responseCode
+                if (code == 404) {
+                    noRelease = true
+                    return@async
+                }
+                if (code !in 200..299) {
+                    throw Exception("Update check failed (server $code). Try again later.")
+                }
+                val text = BufferedReader(
+                    InputStreamReader(conn.inputStream, Charsets.UTF_8)
+                ).use { it.readText() }
+                val json = JSONObject(text)
+                latestTag = json.optString("tag_name")
+                releaseNotes = json.optString("body")
+                downloadUrl = json.optString("html_url")
+                val assets = json.optJSONArray("assets") ?: JSONArray()
+                for (i in 0 until assets.length()) {
+                    val asset = assets.getJSONObject(i)
+                    if (asset.optString("name").lowercase().endsWith(".apk")) {
+                        downloadUrl = asset.optString("browser_download_url")
+                        break
+                    }
+                }
+            } catch (e: Exception) {
+                if (e.message?.startsWith("Update check failed") == true) throw e
+                throw Exception("No connection. Check internet and try again.")
+            } finally {
+                conn.disconnect()
+            }
+        }, done = {
+            when {
+                noRelease || latestTag.isBlank() ->
+                    toast("No update published yet. You are on version $APP_VERSION.")
+                compareVersions(latestTag, APP_VERSION) > 0 -> {
+                    val newVersion = latestTag.removePrefix("v").removePrefix("V")
+                    val notes = releaseNotes.trim().take(600)
+                    AlertDialog.Builder(this)
+                        .setTitle("Update available 🎉")
+                        .setMessage(
+                            "Version $newVersion is available " +
+                                "(you have $APP_VERSION)." +
+                                if (notes.isNotEmpty()) "\n\n$notes" else ""
+                        )
+                        .setPositiveButton("Download") { _, _ ->
+                            if (downloadUrl.isNotBlank()) {
+                                startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl))
+                                )
+                            }
+                        }
+                        .setNegativeButton("Later", null)
+                        .show()
+                }
+                else -> toast("You are on the latest version ✓ ($APP_VERSION)")
+            }
+        })
     }
 
     // ---------------- Dashboard ----------------
@@ -1013,6 +1233,7 @@ class MainActivity : Activity() {
         }
         val sumNote = note("")
         content.addView(sumNote)
+        content.addView(updateRow())
 
         var data: MonthData? = null
         async("Loading…", work = {
