@@ -117,3 +117,32 @@ personal summary (meal rate, My Due, Due to Me). Extra cost is fixed at
   light), not live backdrop displacement — that is not safely available to
   programmatic Views on minSdk 26, and no RenderEffect hacks are used.
 - Same v1.5.0 / versionCode 3, logic and travelling-notch nav unchanged.
+
+### Debug + flagship refinement pass (2026-12-28, "debug again of the ui and animation" + "ui is looking beginner level")
+- Bugs fixed: rapid-tap notch retarget snap (cancel() fired the old
+  onAnimationEnd snap — listeners now removed before cancel + generation
+  guard); animator cancelled on detach; edge-menu notch overflow (fixed
+  48dp half-width overflowed the bar by 12dp at 320dp wide — now
+  min(46dp, cell/2-3dp) and bar clipped to its rounded rect so the notch
+  merges into the corner); overshoot clamped at edge menus; icon pop now
+  distance-based (no jump on retarget); nav labels in sp + shrink-to-fit;
+  pressed highlight + select-on-release + TalkBack performClick works;
+  status/nav insets from real WindowInsets (no double-count on pre-15,
+  correct edge-to-edge on Android 15+); scroll resets on screen switch;
+  re-tapping the active menu no longer rebuilds/reloads; loading dialog
+  delayed 400ms (fast loads don't flicker, nav glide stays visible) with
+  lifecycle guards; date controls fit 320dp (were 6dp over); month picker
+  fits 320dp; touch targets raised to 44-48dp; ripple pressed feedback;
+  GlassDrawable rounded outline (elevation shadows follow corners),
+  colorFilter honoured, shaders cached (no per-draw allocation);
+  mesh shaders cached; elevation shadows unclipped; inputs single-line +
+  IME next; bazar dialog keyboard resize; table fading edge.
+- Flagship refinement to reference demo levels: mesh dialled to subtle
+  pastel (violet ~20%, pink ~16%, cyan ~14% over #E8EAF2), diagonal sheen
+  stripes removed (faint top light only), delicate rim, radii scale
+  12/20/full, letter-spaced section labels, darker muted text for
+  contrast, branded purple/teal deepened (less candy, better white-text
+  contrast), nav bar menu-tier frost so scrolling content never fights
+  icons, checkbox/chips/inputs delicate chip tier.
+- Same v1.5.0 / versionCode 3, logic and Supabase untouched.
+  Previews regenerated (labelled mocks).
