@@ -30,6 +30,7 @@ import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.util.Base64
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowInsets
@@ -51,6 +52,7 @@ import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
@@ -78,6 +80,18 @@ import kotlin.math.max
  * corner boost, specular sheen) — Android programmatic Views on minSdk 26
  * have no safe live backdrop displacement, so no backdrop-blur hacks.
  * All logic unchanged.
+ *
+ * Whole-app typeface: Tiro Bangla (Google Fonts, SIL OFL 1.1), applied
+ * at Mr. S's request to every text surface the app draws (helpers,
+ * header, cards, tables, auth, bazar dialog, nav labels, dialogs/toasts
+ * where reachable; system surfaces like the date picker keep the
+ * system font). Delivery: the TTFs ship as base64 text assets
+ * (assets/fonts/*.b64) decoded to cacheDir on first use — the GitHub
+ * push route is UTF-8 text only, so binary res/font files cannot be
+ * delivered that way. Coverage verified: Latin, digits, Bengali and the taka
+ * sign U+09F3 are in the font; check/arrow/emoji glyphs are not and
+ * fall back to the system font automatically. Tiro Bangla has no bold
+ * weight, so bold is synthetic via Typeface.create(base, BOLD).
  */
 class MainActivity : Activity() {
 
@@ -109,6 +123,51 @@ class MainActivity : Activity() {
         const val GITHUB_LATEST_RELEASE =
             "https://api.github.com/repos/Ibrahimdalxa/Mess-Meal/releases/latest"
         val DHAKA: ZoneId = ZoneId.of("Asia/Dhaka")
+
+        // ---- Tiro Bangla delivery: base64 text assets, decoded once ----
+        // The GitHub push route is UTF-8 text only, so the binary TTFs
+        // cannot ship in res/font/. They ship as base64 in
+        // assets/fonts/ and are decoded to cacheDir on first use.
+        // Any failure falls back to the system font — never a crash.
+        @Volatile private var tiroRegularCache: Typeface? = null
+        @Volatile private var tiroItalicCache: Typeface? = null
+
+        fun loadTiro(context: Context, italic: Boolean): Typeface {
+            val cached = if (italic) tiroItalicCache else tiroRegularCache
+            if (cached != null) return cached
+            synchronized(this) {
+                val again = if (italic) tiroItalicCache else tiroRegularCache
+                if (again != null) return again
+                val loaded = try {
+                    val name =
+                        if (italic) "tiro_bangla_italic" else "tiro_bangla"
+                    val expectedBytes = if (italic) 293988L else 288232L
+                    val dir = File(context.cacheDir, "fonts")
+                    if (!dir.exists()) dir.mkdirs()
+                    val file = File(dir, "$name.ttf")
+                    if (!file.exists() || file.length() != expectedBytes) {
+                        val text = context.assets
+                            .open("fonts/$name.b64")
+                            .bufferedReader()
+                            .use { it.readText() }
+                        val bytes = Base64.decode(text, Base64.DEFAULT)
+                        val tmp = File(dir, "$name.ttf.tmp")
+                        tmp.writeBytes(bytes)
+                        if (file.exists()) file.delete()
+                        if (!tmp.renameTo(file)) {
+                            tmp.copyTo(file, overwrite = true)
+                            tmp.delete()
+                        }
+                    }
+                    Typeface.createFromFile(file) ?: Typeface.DEFAULT
+                } catch (_: Exception) {
+                    Typeface.DEFAULT
+                }
+                if (italic) tiroItalicCache = loaded
+                else tiroRegularCache = loaded
+                return loaded
+            }
+        }
     }
 
     /** Today in Bangladesh time — the lock rules follow Dhaka dates. */
@@ -145,8 +204,63 @@ class MainActivity : Activity() {
     private var mealLockedNow = false
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
-    private fun toast(msg: String) =
-        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+
+    // ---- Tiro Bangla whole-app typeface (loaded once) ----
+    // Regular + real italic ship as base64 assets, decoded by loadTiro;
+    // bold is synthetic (no bold weight exists). Missing glyphs
+    // (✓, ◀ ▶, emoji) fall back to the system font automatically;
+    // ৳ U+09F3 is in Tiro Bangla itself.
+    private val tiroRegular: Typeface by lazy { loadTiro(this, italic = false) }
+    private val tiroItalic: Typeface by lazy { loadTiro(this, italic = true) }
+    private val tiroBold: Typeface by lazy {
+        Typeface.create(tiroRegular, Typeface.BOLD)
+    }
+    private val tiroBoldItalic: Typeface by lazy {
+        Typeface.create(tiroItalic, Typeface.BOLD)
+    }
+
+    private fun tiro(bold: Boolean = false, italic: Boolean = false): Typeface =
+        when {
+            bold && italic -> tiroBoldItalic
+            bold -> tiroBold
+            italic -> tiroItalic
+            else -> tiroRegular
+        }
+
+    /** Apply Tiro Bangla to a dialog's title/message/buttons after show. */
+    private fun styleDialog(dialog: AlertDialog) {
+        fun walk(view: View) {
+            if (view is TextView) {
+                val wasBold = view.typeface?.isBold == true
+                view.typeface = tiro(bold = wasBold)
+            }
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) walk(view.getChildAt(i))
+            }
+        }
+        dialog.window?.decorView?.let { walk(it) }
+    }
+
+    private fun toast(msg: String) {
+        val toast = Toast.makeText(this, msg, Toast.LENGTH_LONG)
+        // Best effort: on Android 11+ a text toast's view may not be
+        // reachable; then the theme/system font shows instead.
+        try {
+            @Suppress("DEPRECATION")
+            val view = toast.view
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    val child = view.getChildAt(i)
+                    if (child is TextView) child.typeface = tiroRegular
+                }
+            } else if (view is TextView) {
+                view.typeface = tiroRegular
+            }
+        } catch (_: Exception) {
+            // Toast still shows with the system font.
+        }
+        toast.show()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -264,7 +378,7 @@ class MainActivity : Activity() {
                     text = loadingText
                     textSize = 15f
                     setTextColor(INK)
-                    typeface = Typeface.DEFAULT_BOLD
+                    typeface = tiroBold
                     setPadding(dp(16), 0, 0, 0)
                 })
             })
@@ -273,7 +387,7 @@ class MainActivity : Activity() {
         var finished = false
         val handler = Handler(Looper.getMainLooper())
         val showDialog = Runnable {
-            if (!finished && !isFinishing && !isDestroyed) dialog.show()
+            if (!finished && !isFinishing && !isDestroyed) { dialog.show(); styleDialog(dialog) }
         }
         handler.postDelayed(showDialog, 400)
         Thread {
@@ -373,12 +487,13 @@ class MainActivity : Activity() {
             addView(TextView(this@MainActivity).apply {
                 text = title
                 textSize = 22f
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = tiroBold
                 setTextColor(MINT)
             })
             addView(TextView(this@MainActivity).apply {
                 text = subtitle
                 textSize = 13f
+                typeface = tiroRegular
                 setTextColor(Color.argb(235, 255, 255, 255))
                 setPadding(0, dp(2), 0, 0)
             })
@@ -390,8 +505,9 @@ class MainActivity : Activity() {
         text = value
         textSize = size
         setTextColor(color)
-        typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        includeFontPadding = false
+        typeface = tiro(bold = bold)
+        // Font padding kept: Bangla matra/conjuncts clip without it.
+        includeFontPadding = true
     }
 
     private fun caption(value: String): TextView = text(value, 13f, MUTED)
@@ -412,7 +528,7 @@ class MainActivity : Activity() {
     private fun chip(value: String, bg: Int, fg: Int): TextView = TextView(this).apply {
         text = value
         textSize = 12f
-        typeface = Typeface.DEFAULT_BOLD
+        typeface = tiroBold
         setTextColor(fg)
         gravity = Gravity.CENTER
         background = if (bg == TEAL) {
@@ -434,7 +550,7 @@ class MainActivity : Activity() {
         Button(this).apply {
             text = value
             textSize = 16f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = tiroBold
             setTextColor(fg)
             isAllCaps = false
             minWidth = 0
@@ -460,7 +576,7 @@ class MainActivity : Activity() {
     private fun outlineButton(value: String, fg: Int = BLUE): Button = Button(this).apply {
         text = value
         textSize = 15f
-        typeface = Typeface.DEFAULT_BOLD
+        typeface = tiroBold
         setTextColor(fg)
         isAllCaps = false
         minWidth = 0
@@ -479,6 +595,7 @@ class MainActivity : Activity() {
     ): EditText = EditText(this).apply {
         this.hint = hint
         textSize = 16f
+        typeface = tiroRegular
         setTextColor(INK)
         setHintTextColor(Color.parseColor("#9AA4B8"))
         background = chipGlassBg(12)
@@ -498,6 +615,7 @@ class MainActivity : Activity() {
     private fun infoBanner(value: String): TextView = TextView(this).apply {
         text = value
         textSize = 13f
+        typeface = tiroRegular
         setTextColor(AMBER_TEXT)
         background = GlassDrawable(
             resources.displayMetrics.density, 12, 0,
@@ -538,7 +656,7 @@ class MainActivity : Activity() {
         controls.gravity = Gravity.CENTER
         fun box(widthDp: Int): TextView = TextView(this).apply {
             textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = tiroBold
             setTextColor(INK)
             gravity = Gravity.CENTER
             background = roundedBg(Color.argb(46, 255, 255, 255), 8, 2, Color.BLACK)
@@ -596,7 +714,7 @@ class MainActivity : Activity() {
         fun arrow(value: String, delta: Long): Button = Button(this).apply {
             text = value
             textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = tiroBold
             setTextColor(BLUE)
             isAllCaps = false
             minWidth = 0
@@ -671,7 +789,7 @@ class MainActivity : Activity() {
             )) {
                 btn.text = value
                 btn.textSize = 15f
-                btn.typeface = Typeface.DEFAULT_BOLD
+                btn.typeface = tiroBold
                 btn.isAllCaps = false
                 btn.minWidth = 0
                 btn.minHeight = 0
@@ -809,7 +927,7 @@ class MainActivity : Activity() {
         r.addView(TextView(this).apply {
             text = initial
             textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = tiroBold
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             background = roundedBg(PURPLE, 999)
@@ -829,7 +947,7 @@ class MainActivity : Activity() {
         r.addView(Button(this).apply {
             text = "Log out"
             textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = tiroBold
             setTextColor(PURPLE)
             isAllCaps = false
             minWidth = 0
@@ -847,7 +965,7 @@ class MainActivity : Activity() {
     /** Refined signature square checkbox. */
     private fun checkBox(locked: Boolean): TextView = TextView(this).apply {
         textSize = 24f
-        typeface = Typeface.DEFAULT_BOLD
+        typeface = tiroBold
         gravity = Gravity.CENTER
         includeFontPadding = false
         layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
@@ -890,6 +1008,7 @@ class MainActivity : Activity() {
         r.addView(TextView(this).apply {
             text = emoji
             textSize = 20f
+            typeface = tiroRegular // emoji glyph falls back to system font
             gravity = Gravity.CENTER
             // No nested surface: emoji sits directly on the glass panel.
             includeFontPadding = false
@@ -1043,7 +1162,7 @@ class MainActivity : Activity() {
                     entryRow.addView(Button(this).apply {
                         text = "Delete"
                         textSize = 14f
-                        typeface = Typeface.DEFAULT_BOLD
+                        typeface = tiroBold
                         setTextColor(RED)
                         isAllCaps = false
                         minWidth = 0
@@ -1133,6 +1252,7 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+            .also { styleDialog(it) }
     }
 
     /** Bottom-sheet-style bazar dialog: item cards, live total, submit. */
@@ -1185,6 +1305,7 @@ class MainActivity : Activity() {
         fun itemField(hint: String, numeric: Boolean): EditText = EditText(this).apply {
             this.hint = hint
             textSize = 15f
+            typeface = tiroRegular
             setTextColor(INK)
             setHintTextColor(Color.parseColor("#9AA4B8"))
 background = chipGlassBg(12)
@@ -1232,7 +1353,7 @@ background = chipGlassBg(12)
             itemCard.addView(Button(this).apply {
                 text = "✕"
                 textSize = 15f
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = tiroBold
                 setTextColor(RED)
                 isAllCaps = false
                 minWidth = 0
@@ -1308,6 +1429,7 @@ background = chipGlassBg(12)
             })
         }
         dialog.show()
+        styleDialog(dialog)
         dialog.window?.setSoftInputMode(
             android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         )
@@ -1335,7 +1457,7 @@ background = chipGlassBg(12)
         r.addView(Button(this).apply {
             text = "Check for update"
             textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = tiroBold
             setTextColor(Color.WHITE)
             isAllCaps = false
             minWidth = 0
@@ -1434,6 +1556,7 @@ background = chipGlassBg(12)
                         }
                         .setNegativeButton("Later", null)
                         .show()
+                        .also { styleDialog(it) }
                 }
                 else -> toast("You are on the latest version ✓ ($APP_VERSION)")
             }
@@ -1587,7 +1710,7 @@ background = chipGlassBg(12)
         fun arrow(value: String, delta: Long): Button = Button(this).apply {
             text = value
             textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = tiroBold
             setTextColor(BLUE)
             isAllCaps = false
             minWidth = 0
@@ -1621,7 +1744,7 @@ background = chipGlassBg(12)
     ): TextView = TextView(this).apply {
         text = value
         textSize = 14f
-        typeface = if (bold || header) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        typeface = tiro(bold = bold || header)
         setTextColor(
             when {
                 header -> PURPLE
@@ -1631,7 +1754,7 @@ background = chipGlassBg(12)
         )
         gravity = if (alignEnd) Gravity.END else Gravity.START
         setPadding(dp(10), dp(9), dp(10), dp(9))
-        includeFontPadding = false
+        includeFontPadding = true // Bangla matra/conjuncts clip without it
         if (header) setBackgroundColor(Color.argb(26, 122, 63, 242))
         else if (zebra) setBackgroundColor(Color.argb(18, 255, 255, 255))
     }
@@ -2199,6 +2322,11 @@ background = chipGlassBg(12)
             R.drawable.ic_nav_summary
         )
         private val icons = iconRes.map { context.getDrawable(it)?.mutate() }
+        // Tiro Bangla labels (whole-app typeface); bold is synthetic.
+        private val tiroRegular: Typeface =
+            MainActivity.loadTiro(context, italic = false)
+        private val tiroBold: Typeface =
+            Typeface.create(tiroRegular, Typeface.BOLD)
 
         var active: Int = 0
             set(value) {
@@ -2393,8 +2521,7 @@ background = chipGlassBg(12)
                 val isActive = i == active
                 // Labels in sp (respect font scale), shrunk to fit the cell.
                 labelPaint.textSize = 10f * resources.displayMetrics.scaledDensity
-                labelPaint.typeface =
-                    if (isActive) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                labelPaint.typeface = if (isActive) tiroBold else tiroRegular
                 val labelW = labelPaint.measureText(labels[i])
                 val maxLabelW = cellW - dp(6)
                 if (labelW > maxLabelW) {

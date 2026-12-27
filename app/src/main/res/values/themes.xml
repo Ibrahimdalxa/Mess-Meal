@@ -6,5 +6,10 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:navigationBarColor">#E8EAF2</item>
         <item name="android:colorAccent">#5929C6</item>
+        <!-- Whole-app typeface is Tiro Bangla (OFL), loaded at runtime
+             from base64 assets (see MainActivity.loadTiro) because the
+             push route is text-only. No @font resource exists, so no
+             fontFamily here; system surfaces (date picker) keep the
+             system font. -->
     </style>
 </resources>

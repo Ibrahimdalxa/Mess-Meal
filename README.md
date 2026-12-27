@@ -146,3 +146,38 @@ personal summary (meal rate, My Due, Due to Me). Extra cost is fixed at
   icons, checkbox/chips/inputs delicate chip tier.
 - Same v1.5.0 / versionCode 3, logic and Supabase untouched.
   Previews regenerated (labelled mocks).
+
+### Tiro Bangla whole-app font (2026-12-28, Mr. S: "You can use tiro Bangla font for whole app")
+- Tiro Bangla regular + italic delivered as base64 text assets
+  (`app/src/main/assets/fonts/tiro_bangla.b64`,
+  `tiro_bangla_italic.b64`), decoded to `cacheDir` on first use by
+  `MainActivity.loadTiro` and cached; any failure falls back to the
+  system font, never a crash. Why not `res/font/*.ttf`: the GitHub
+  push route is UTF-8 text only, so binary font files cannot be
+  delivered that way and the build would fail on missing `R.font`
+  resources. Base64 assets need no workflow change and no extra
+  steps. Loaded once and applied to every text surface the app
+  draws: text/button/field helpers, header, cards, tables (Bangla
+  report), summary, auth, bazar dialog, bottom-nav labels (custom
+  Paint), dialogs (styled after show) and toasts (best effort —
+  Android 11+ may keep the system font for text toasts). System
+  surfaces code cannot reach (date picker) keep the system font,
+  since there is no `@font` resource for a theme `fontFamily`.
+- Font: Tiro Bangla by Tiro Typeworks, via Google Fonts, licensed
+  under the SIL Open Font License 1.1
+  (https://scripts.sil.org/OFL). Bundling/redistribution permitted
+  under the OFL; the font is not sold by itself.
+- Coverage verified from the TTF cmap: Latin, digits, Bengali block
+  and the taka sign ৳ (U+09F3) are in the font. ✓, ◀ ▶ and emoji are
+  not — those glyphs fall back to the system font automatically.
+- Tiro Bangla has no bold weight: bold is synthetic
+  (`Typeface.create(base, Typeface.BOLD)`); italic uses the real
+  italic file. Font padding kept on body/table text so Bangla
+  matra/conjuncts do not clip. Font data is ~570 KB as TTF
+  (regular 288,232 B + italic 293,988 B); base64 text assets are
+  ~769 KB before APK compression (base64 inflates by ~33%, but the
+  APK zip compresses the text well, so the installed-size cost is
+  close to the TTF total). Round-trip verified: decoding the .b64
+  assets reproduces the original TTFs byte-for-byte (SHA-256 match).
+- Same v1.5.0 / versionCode 3, logic/animation/glass unchanged.
+  Previews regenerated with Tiro Bangla (labelled mocks).
