@@ -36,7 +36,12 @@ personal summary (meal rate, My Due, Due to Me). Extra cost is fixed at
   profile/settings/date/meal cards, dashboard stat cards + bazar hero,
   styled tables with header shading and zebra rows, summary stat cards
   with a red/green due hero, slim floating bottom nav with labels and
-  the green U-arc kept. Identity kept: purple/teal/mint/steel-blue and
+  the green U-arc kept. Bottom nav upgraded to circular icon pills,
+  each menu with its own original vector icon (My Sheet = checklist
+  sheet, Dashboard = 2×2 grid, Full Sheet = table, Summary = receipt
+  with coin): inactive soft-lavender circle with steel-blue icon,
+  active purple-gradient circle with white icon, animated emphasis,
+  green U-arc underneath. Identity kept: purple/teal/mint/steel-blue and
   the black square check boxes (now filled teal when checked).
 - All logic unchanged: Supabase accounts, locks, update check, math.
 - Release tag for this version: `v1.5.0` (aligns with in-app version,

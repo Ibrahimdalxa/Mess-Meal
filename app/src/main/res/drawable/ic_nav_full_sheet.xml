@@ -1,0 +1,28 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Original design: table with shaded header row, columns and rows -->
+    <path
+        android:pathData="M4,5 L20,5 L20,19 L4,19 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#2060A0"
+        android:strokeWidth="1.8"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M4,5 L20,5 L20,9.4 L4,9.4 Z"
+        android:fillColor="#2060A0" />
+    <path
+        android:pathData="M12,9.4 L12,19 M4,14.2 L20,14.2"
+        android:fillColor="#00000000"
+        android:strokeColor="#2060A0"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M6.4,11.8 L9.6,11.8 M14.4,16.6 L17.6,16.6"
+        android:fillColor="#00000000"
+        android:strokeColor="#2060A0"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round" />
+</vector>

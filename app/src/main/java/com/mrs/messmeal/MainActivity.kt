@@ -1,5 +1,6 @@
 package com.mrs.messmeal
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
@@ -22,6 +23,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -51,7 +53,8 @@ import kotlin.math.max
  * Same Supabase backend and accounts as the web version.
  *
  * v1.5.0 professional redesign: Mr. S's identity kept (purple, teal, mint,
- * steel-blue, black square check boxes, grey dot nav with green U-arc),
+ * steel-blue, black square check boxes, circular icon-pill nav with
+ * unique menu icons and the green U-arc),
  * rebuilt on a card system with proper status-bar insets, a compact type
  * scale and an 8dp spacing grid. All logic unchanged.
  */
@@ -145,7 +148,7 @@ class MainActivity : Activity() {
         scroll.isFillViewport = true
         content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL
-        content.setPadding(dp(20), statusTop + dp(12), dp(20), dp(112))
+        content.setPadding(dp(20), statusTop + dp(12), dp(20), dp(124))
         scroll.addView(
             content,
             ViewGroup.LayoutParams(
@@ -164,7 +167,7 @@ class MainActivity : Activity() {
         nav = BottomNavView(this) { index -> showScreen(index) }
         nav.elevation = dp(8).toFloat()
         val navParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(72), Gravity.BOTTOM
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(84), Gravity.BOTTOM
         )
         navParams.setMargins(dp(16), 0, dp(16), dp(12))
         root.addView(nav, navParams)
@@ -1719,18 +1722,56 @@ class MainActivity : Activity() {
         })
     }
 
-    // ---------------- Bottom nav: floating grey bar, dots, labels, green U-arc ----------------
+    // ---------- Bottom nav: circular icon pills, labels, green U-arc ----------
+    // Each menu has its own original vector icon (res/drawable/ic_nav_*):
+    // My Sheet = checklist sheet, Dashboard = 2x2 grid, Full Sheet = table,
+    // Summary = receipt with coin. Inactive: soft lavender circle, steel-blue
+    // icon. Active: purple gradient circle (slightly larger, animated),
+    // white icon, Mr. S's green U-arc underneath, bold purple label.
 
     class BottomNavView(
         context: Context,
         private val onSelect: (Int) -> Unit
     ) : View(context) {
-        var active: Int = 0
         private val labels = listOf("My Sheet", "Dashboard", "Full Sheet", "Summary")
+        private val iconRes = listOf(
+            R.drawable.ic_nav_my_sheet,
+            R.drawable.ic_nav_dashboard,
+            R.drawable.ic_nav_full_sheet,
+            R.drawable.ic_nav_summary
+        )
+        private val icons = iconRes.map { context.getDrawable(it)?.mutate() }
+
+        var active: Int = 0
+            set(value) {
+                if (field == value) {
+                    contentDescription = "Bottom navigation, ${labels[value]} selected"
+                    return
+                }
+                previous = field
+                field = value
+                contentDescription = "Bottom navigation, ${labels[value]} selected"
+                animator?.cancel()
+                progress = 0f
+                animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 240
+                    interpolator = DecelerateInterpolator()
+                    addUpdateListener {
+                        progress = it.animatedValue as Float
+                        invalidate()
+                    }
+                    start()
+                }
+                invalidate()
+            }
+        private var previous: Int = 0
+        private var progress: Float = 1f
+        private var animator: ValueAnimator? = null
+
         private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#5929C6")
+        private val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val circleBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = BORDER
             style = Paint.Style.STROKE
         }
         private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1742,51 +1783,110 @@ class MainActivity : Activity() {
             textAlign = Paint.Align.CENTER
         }
 
+        init {
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Bottom navigation, My Sheet selected"
+        }
+
         private fun dp(v: Int): Float = v * resources.displayMetrics.density
+        private fun dpF(v: Float): Float = v * resources.displayMetrics.density
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val w = width.toFloat()
             val h = height.toFloat()
+            // Floating bar: soft vertical gradient, white-to-lavender.
             barPaint.shader = LinearGradient(
                 0f, 0f, 0f, h,
-                Color.parseColor("#ECEEF4"), Color.parseColor("#C9CEDA"),
+                Color.WHITE, Color.parseColor("#E7EAF3"),
                 Shader.TileMode.CLAMP
             )
-            canvas.drawRoundRect(RectF(0f, 0f, w, h), dp(24), dp(24), barPaint)
+            canvas.drawRoundRect(RectF(0f, 0f, w, h), dp(26), dp(26), barPaint)
+            circleBorderPaint.strokeWidth = dp(1)
+            canvas.drawRoundRect(RectF(0f, 0f, w, h), dp(26), dp(26), circleBorderPaint)
 
-            val cy = dp(24)
+            val cy = dp(31)
             for (i in 0 until 4) {
                 val cx = w * (i + 0.5f) / 4f
                 val isActive = i == active
-                canvas.drawCircle(cx, cy, dp(10), dotPaint)
-                if (isActive) {
-                    ringPaint.strokeWidth = dp(2)
-                    canvas.drawCircle(cx, cy, dp(10), ringPaint)
-                    arcPaint.strokeWidth = dp(5)
-                    val r = dp(16)
-                    canvas.drawArc(
-                        RectF(cx - r, cy - r + dp(7), cx + r, cy + r + dp(7)),
-                        20f, 140f, false, arcPaint
-                    )
+                // Animated emphasis: new active grows 21->24dp, previous shrinks.
+                val emphasis = when (i) {
+                    active -> progress
+                    previous -> 1f - progress
+                    else -> 0f
                 }
+                val radius = dpF(21f + 3f * emphasis)
+
+                if (emphasis > 0.01f) {
+                    circlePaint.shader = LinearGradient(
+                        cx - radius, cy - radius, cx + radius, cy + radius,
+                        PURPLE_LIGHT, PURPLE,
+                        Shader.TileMode.CLAMP
+                    )
+                    circlePaint.alpha = (90 + 165 * emphasis).toInt().coerceIn(0, 255)
+                } else {
+                    circlePaint.shader = null
+                    circlePaint.color = SOFT_PURPLE
+                    circlePaint.alpha = 255
+                }
+                canvas.drawCircle(cx, cy, radius, circlePaint)
+                circlePaint.alpha = 255
+                if (!isActive) {
+                    circleBorderPaint.strokeWidth = dp(1)
+                    canvas.drawCircle(cx, cy, radius, circleBorderPaint)
+                }
+
+                // Unique menu icon, tinted white on active, steel-blue otherwise.
+                val icon = icons[i]
+                if (icon != null) {
+                    val iconSize = dpF(22f + 2f * emphasis).toInt()
+                    val half = iconSize / 2
+                    icon.setTint(if (emphasis > 0.5f) Color.WHITE else BLUE)
+                    icon.setBounds(
+                        (cx - half).toInt(), (cy - half).toInt(),
+                        (cx + half).toInt(), (cy + half).toInt()
+                    )
+                    icon.draw(canvas)
+                }
+
+                // Mr. S's signature green U-arc under the active circle.
+                if (isActive) {
+                    arcPaint.strokeWidth = dp(5)
+                    arcPaint.alpha = (255 * progress).toInt().coerceIn(0, 255)
+                    val r = dp(30)
+                    canvas.drawArc(
+                        RectF(cx - r, cy - r + dp(9), cx + r, cy + r + dp(9)),
+                        28f, 124f, false, arcPaint
+                    )
+                    arcPaint.alpha = 255
+                }
+
                 labelPaint.textSize = dp(10)
                 labelPaint.typeface =
                     if (isActive) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                labelPaint.color =
-                    if (isActive) Color.parseColor("#5929C6")
-                    else Color.parseColor("#68738A")
-                canvas.drawText(labels[i], cx, h - dp(10), labelPaint)
+                labelPaint.color = if (isActive) PURPLE else MUTED
+                canvas.drawText(labels[i], cx, h - dp(9), labelPaint)
             }
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
             if (event.action == MotionEvent.ACTION_DOWN) {
+                // Whole quarter-width x full-height cell is the touch target
+                // (well over 48dp on any phone).
                 val index = (event.x / width * 4).toInt().coerceIn(0, 3)
+                contentDescription = "Bottom navigation, ${labels[index]} selected"
+                performClick()
                 onSelect(index)
                 return true
             }
             return super.onTouchEvent(event)
         }
+
+        override fun performClick(): Boolean {
+            super.performClick()
+            return true
+        }
     }
+
 }
