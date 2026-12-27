@@ -85,3 +85,10 @@ personal summary (meal rate, My Due, Due to Me). Extra cost is fixed at
   sees other members' PINs.
 - Debug APK is for the mess members' own phones. A signed release build
   can be added later for wider sharing.
+
+### Glass UI layer (2026-12-28, Mr. S asked for Apple-style glass effect)
+- Soft purple/teal/mint glow gradient background; frosted translucent cards
+  with bright edge highlights and sheen; purple glass header; frosted notch
+  navigation bar with glossy active circle; glass buttons, inputs and bazar
+  sheet. Simulated frosted translucency (no backdrop blur) for minSdk 26
+  safety and readability. Same v1.5.0 / versionCode 3, logic unchanged.

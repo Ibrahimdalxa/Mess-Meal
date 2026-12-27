@@ -12,6 +12,7 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -57,7 +58,11 @@ import kotlin.math.max
  * steel-blue, black square check boxes, circular icon-pill nav with
  * unique menu icons and the green U-arc),
  * rebuilt on a card system with proper status-bar insets, a compact type
- * scale and an 8dp spacing grid. All logic unchanged.
+ * scale and an 8dp spacing grid. Glass layer (Apple Liquid Glass inspired,
+ * original implementation): soft purple/teal glow background, translucent
+ * frosted cards with bright edge highlights and sheen gradients. Simulated
+ * frosted translucency (no backdrop blur) for minSdk 26 safety/readability.
+ * All logic unchanged.
  */
 class MainActivity : Activity() {
 
@@ -69,19 +74,19 @@ class MainActivity : Activity() {
         val MINT = Color.parseColor("#1FE0B0")
         val BLUE = Color.parseColor("#2060A0")
         val GREEN = Color.parseColor("#00D400")
-        val PAGE = Color.parseColor("#F6F7FB")
-        val CARD = Color.WHITE
-        val BORDER = Color.parseColor("#E3E7F2")
+        val PAGE = Color.parseColor("#E9ECFA")
+        val CARD = Color.argb(178, 255, 255, 255) // frosted glass white
+        val BORDER = Color.argb(215, 255, 255, 255) // bright glass edge
         val INK = Color.parseColor("#17233B")
         val MUTED = Color.parseColor("#68738A")
-        val SOFT_PURPLE = Color.parseColor("#EEF0FF")
-        val SOFT_TEAL = Color.parseColor("#E2F4EE")
-        val AMBER_BG = Color.parseColor("#FFF4D6")
+        val SOFT_PURPLE = Color.argb(165, 226, 224, 255)
+        val SOFT_TEAL = Color.argb(165, 204, 242, 228)
+        val AMBER_BG = Color.argb(185, 255, 244, 214)
         val AMBER_BORDER = Color.parseColor("#F0C75E")
         val AMBER_TEXT = Color.parseColor("#7A5A00")
         val RED = Color.parseColor("#C0392B")
-        val SOFT_RED = Color.parseColor("#FDECEA")
-        val SOFT_GREEN = Color.parseColor("#E5F7EC")
+        val SOFT_RED = Color.argb(180, 253, 236, 234)
+        val SOFT_GREEN = Color.argb(180, 229, 247, 236)
         const val EXTRA_TOTAL = 3680.0          // fixed every month: 3500 + 180
         const val EXTRA_SHARE = EXTRA_TOTAL / 9 // 408.888..., same for everyone
         const val MAX_MEMBERS = 9
@@ -137,13 +142,20 @@ class MainActivity : Activity() {
         // Light page background in the status bar, dark readable icons,
         // content padded below it — header never overlaps the clock.
         window.statusBarColor = PAGE
-        window.navigationBarColor = Color.WHITE
+        window.navigationBarColor = PAGE
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         val statusTop = statusBarHeight()
 
         val root = FrameLayout(this)
         root.setBackgroundColor(PAGE)
+        root.addView(
+            GlassBackgroundView(this),
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
 
         val scroll = ScrollView(this)
         scroll.isFillViewport = true
@@ -245,19 +257,36 @@ class MainActivity : Activity() {
         }
 
     private fun gradientBg(
-        from: Int, to: Int, radiusDp: Int
+        from: Int, to: Int, radiusDp: Int,
+        strokeDp: Int = 0, strokeColor: Int = BORDER
     ): GradientDrawable =
         GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(from, to)
         ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
+            if (strokeDp > 0) setStroke(dp(strokeDp), strokeColor)
+        }
+
+    /** Frosted glass surface: translucent white sheen gradient (brighter at
+     *  top, like light catching glass) with a bright edge highlight. */
+    private fun glassBg(radiusDp: Int = 24): GradientDrawable =
+        GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                Color.argb(198, 255, 255, 255),
+                Color.argb(158, 255, 255, 255)
+            )
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setStroke(dp(1), BORDER)
         }
 
     private fun card(paddingDp: Int = 16): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = roundedBg(CARD, 18, 1)
-        elevation = dp(2).toFloat()
+        background = glassBg(24)
+        elevation = dp(3).toFloat()
         setPadding(dp(paddingDp), dp(paddingDp), dp(paddingDp), dp(paddingDp))
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -267,7 +296,7 @@ class MainActivity : Activity() {
     private fun header(title: String, subtitle: String): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradientBg(PURPLE, PURPLE_LIGHT, 24)
+            background = gradientBg(Color.argb(238, 89, 41, 198), Color.argb(228, 138, 82, 255), 26, 1, Color.argb(120, 255, 255, 255))
             elevation = dp(4).toFloat()
             setPadding(dp(20), dp(16), dp(20), dp(16))
             layoutParams = LinearLayout.LayoutParams(
@@ -317,7 +346,7 @@ class MainActivity : Activity() {
         typeface = Typeface.DEFAULT_BOLD
         setTextColor(fg)
         gravity = Gravity.CENTER
-        background = roundedBg(bg, 999)
+        background = roundedBg(bg, 999, 1, BORDER)
         setPadding(dp(10), dp(4), dp(10), dp(4))
         includeFontPadding = false
     }
@@ -332,7 +361,15 @@ class MainActivity : Activity() {
             minWidth = 0
             minHeight = 0
             stateListAnimator = null
-            background = roundedBg(bg, 14)
+            background = when (bg) {
+                TEAL -> gradientBg(
+                    Color.argb(240, 53, 199, 154), Color.argb(240, 30, 138, 104), 16
+                )
+                else -> gradientBg(
+                    Color.argb(240, 138, 82, 255), Color.argb(240, 89, 41, 198), 16
+                )
+            }
+            elevation = dp(3).toFloat()
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
             )
@@ -348,7 +385,7 @@ class MainActivity : Activity() {
         minWidth = 0
         minHeight = 0
         stateListAnimator = null
-        background = roundedBg(Color.WHITE, 14, 1, Color.parseColor("#CBD5E1"))
+        background = glassBg(16)
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
         )
@@ -362,7 +399,7 @@ class MainActivity : Activity() {
         textSize = 16f
         setTextColor(INK)
         setHintTextColor(Color.parseColor("#9AA4B8"))
-        background = roundedBg(Color.parseColor("#FBFCFF"), 12, 1, Color.parseColor("#CBD5E1"))
+        background = roundedBg(Color.argb(175, 255, 255, 255), 14, 1, BORDER)
         setPadding(dp(14), dp(12), dp(14), dp(12))
         inputType = when {
             password -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
@@ -417,7 +454,7 @@ class MainActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(INK)
             gravity = Gravity.CENTER
-            background = roundedBg(Color.WHITE, 8, 2, Color.BLACK)
+            background = roundedBg(Color.argb(195, 255, 255, 255), 8, 2, Color.BLACK)
             layoutParams = LinearLayout.LayoutParams(dp(widthDp), dp(40))
             includeFontPadding = false
             isClickable = true
@@ -519,7 +556,7 @@ class MainActivity : Activity() {
         var tab = "login"
         val segmented = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = roundedBg(Color.parseColor("#EEF1F7"), 14)
+            background = roundedBg(Color.argb(140, 255, 255, 255), 16, 1, BORDER)
             setPadding(dp(4), dp(4), dp(4), dp(4))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -729,11 +766,11 @@ class MainActivity : Activity() {
                 box.text = "✓"
                 box.textSize = 24f
                 box.setTextColor(Color.WHITE)
-                box.background = roundedBg(TEAL, 10, 3, Color.BLACK)
+                box.background = gradientBg(Color.argb(245, 53, 199, 154), Color.argb(245, 30, 138, 104), 10, 3, Color.BLACK)
             }
             else -> {
                 box.text = ""
-                box.background = roundedBg(Color.WHITE, 10, 3, Color.BLACK)
+                box.background = roundedBg(Color.argb(195, 255, 255, 255), 10, 3, Color.BLACK)
             }
         }
     }
@@ -1002,7 +1039,7 @@ class MainActivity : Activity() {
         }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg(Color.WHITE, 24)
+            background = glassBg(28)
             setPadding(dp(20), dp(20), dp(20), dp(16))
         }
         container.addView(text("🧺 Bazar List", 20f, INK, bold = true))
@@ -1046,9 +1083,7 @@ class MainActivity : Activity() {
             textSize = 15f
             setTextColor(INK)
             setHintTextColor(Color.parseColor("#9AA4B8"))
-            background = roundedBg(
-                Color.parseColor("#FBFCFF"), 10, 1, Color.parseColor("#CBD5E1")
-            )
+background = roundedBg(Color.argb(175, 255, 255, 255), 12, 1, BORDER)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             inputType = if (numeric) {
                 InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
@@ -1061,7 +1096,7 @@ class MainActivity : Activity() {
             val itemCard = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = roundedBg(Color.WHITE, 14, 1)
+                background = glassBg(18)
                 elevation = dp(1).toFloat()
                 setPadding(dp(10), dp(10), dp(10), dp(10))
                 layoutParams = LinearLayout.LayoutParams(
@@ -1347,7 +1382,7 @@ class MainActivity : Activity() {
 
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradientBg(TEAL, Color.parseColor("#1E8A68"), 20)
+            background = gradientBg(Color.argb(238, 53, 199, 154), Color.argb(238, 30, 138, 104), 24)
             elevation = dp(3).toFloat()
             setPadding(dp(20), dp(18), dp(20), dp(18))
             layoutParams = LinearLayout.LayoutParams(
@@ -1487,7 +1522,7 @@ class MainActivity : Activity() {
         setPadding(dp(10), dp(9), dp(10), dp(9))
         includeFontPadding = false
         if (header) setBackgroundColor(SOFT_PURPLE)
-        else if (zebra) setBackgroundColor(Color.parseColor("#F8F9FD"))
+        else if (zebra) setBackgroundColor(Color.argb(90, 255, 255, 255))
     }
 
     private fun tableCard(table: TableLayout, scrollable: Boolean = false): LinearLayout {
@@ -1723,6 +1758,41 @@ class MainActivity : Activity() {
         })
     }
 
+    /** Soft vibrant glow backdrop so frosted glass cards have colour to
+     *  refract: lavender base with purple, teal and mint radial glows.
+     *  Simulated blur via radial gradients (safe on minSdk 26). */
+    class GlassBackgroundView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat(); val h = height.toFloat()
+            if (w == 0f || h == 0f) return
+            paint.shader = LinearGradient(
+                0f, 0f, w, h,
+                intArrayOf(
+                    Color.parseColor("#E7E9FB"),
+                    Color.parseColor("#EAF6F1"),
+                    Color.parseColor("#EFE9FB")
+                ),
+                null, Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, w, h, paint)
+            fun glow(cx: Float, cy: Float, r: Float, color: Int) {
+                paint.shader = RadialGradient(
+                    cx, cy, r,
+                    intArrayOf(color, Color.argb(0, Color.red(color), Color.green(color), Color.blue(color))),
+                    null, Shader.TileMode.CLAMP
+                )
+                canvas.drawCircle(cx, cy, r, paint)
+            }
+            glow(w * 0.08f, h * 0.04f, w * 0.85f, Color.argb(115, 138, 82, 255))
+            glow(w * 1.02f, h * 0.30f, w * 0.80f, Color.argb(100, 47, 203, 171))
+            glow(w * 0.15f, h * 0.78f, w * 0.75f, Color.argb(85, 31, 224, 176))
+            glow(w * 0.95f, h * 0.96f, w * 0.70f, Color.argb(80, 122, 63, 242))
+            paint.shader = null
+        }
+    }
+
     // ---------- Bottom nav: reference-style travelling notch ----------
     // White bar whose top edge dips in a smooth concave semicircular notch
     // at the active menu. The purple active circle sits raised inside the
@@ -1784,11 +1854,12 @@ class MainActivity : Activity() {
         private var animator: ValueAnimator? = null
 
         private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            // Frosted glass bar: translucent white over the glow background.
+            color = Color.argb(208, 255, 255, 255)
             setShadowLayer(14f, 0f, 4f, Color.argb(46, 23, 35, 59))
         }
         private val barBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = BORDER
+            color = Color.argb(230, 255, 255, 255)
             style = Paint.Style.STROKE
         }
         private val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1901,6 +1972,17 @@ class MainActivity : Activity() {
             )
             canvas.drawCircle(activeX, cy, radius, circlePaint)
             circlePaint.shader = null
+            // Glossy glass highlight on the active circle.
+            val glossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(90, 255, 255, 255)
+            }
+            canvas.drawOval(
+                RectF(
+                    activeX - radius * 0.62f, cy - radius * 0.88f,
+                    activeX + radius * 0.30f, cy - radius * 0.18f
+                ),
+                glossPaint
+            )
 
             // Green U-arc segment under the circle, inside the notch —
             // the half-circular check from Mr. S's original sheet.
