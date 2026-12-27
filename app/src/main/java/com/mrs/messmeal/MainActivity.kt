@@ -11,6 +11,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -23,7 +24,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -148,7 +149,7 @@ class MainActivity : Activity() {
         scroll.isFillViewport = true
         content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL
-        content.setPadding(dp(20), statusTop + dp(12), dp(20), dp(124))
+        content.setPadding(dp(20), statusTop + dp(12), dp(20), dp(140))
         scroll.addView(
             content,
             ViewGroup.LayoutParams(
@@ -165,9 +166,9 @@ class MainActivity : Activity() {
         )
 
         nav = BottomNavView(this) { index -> showScreen(index) }
-        nav.elevation = dp(8).toFloat()
+        nav.elevation = 0f // shadow drawn in the notch bar path
         val navParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(84), Gravity.BOTTOM
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(96), Gravity.BOTTOM
         )
         navParams.setMargins(dp(16), 0, dp(16), dp(12))
         root.addView(nav, navParams)
@@ -1722,12 +1723,13 @@ class MainActivity : Activity() {
         })
     }
 
-    // ---------- Bottom nav: circular icon pills, labels, green U-arc ----------
-    // Each menu has its own original vector icon (res/drawable/ic_nav_*):
-    // My Sheet = checklist sheet, Dashboard = 2x2 grid, Full Sheet = table,
-    // Summary = receipt with coin. Inactive: soft lavender circle, steel-blue
-    // icon. Active: purple gradient circle (slightly larger, animated),
-    // white icon, Mr. S's green U-arc underneath, bold purple label.
+    // ---------- Bottom nav: reference-style travelling notch ----------
+    // White bar whose top edge dips in a smooth concave semicircular notch
+    // at the active menu. The purple active circle sits raised inside the
+    // notch (white icon, green U-arc segment underneath — Mr. S's signature
+    // half-circle check). Inactive menus are simple steel-blue outline icons
+    // on the white bar. On switching, notch + circle glide horizontally to
+    // the new menu with a soft overshoot settle.
 
     class BottomNavView(
         context: Context,
@@ -1744,35 +1746,53 @@ class MainActivity : Activity() {
 
         var active: Int = 0
             set(value) {
-                if (field == value) {
-                    contentDescription = "Bottom navigation, ${labels[value]} selected"
+                contentDescription = "Bottom navigation, ${labels[value]} selected"
+                if (field == value && animator == null) return
+                field = value
+                if (width == 0) {
+                    activeFraction = value.toFloat()
+                    animProgress = 1f
                     return
                 }
-                previous = field
-                field = value
-                contentDescription = "Bottom navigation, ${labels[value]} selected"
+                // Retarget from wherever the notch currently is, so rapid
+                // taps glide smoothly instead of jumping.
                 animator?.cancel()
-                progress = 0f
-                animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 240
-                    interpolator = DecelerateInterpolator()
+                animator = ValueAnimator.ofFloat(activeFraction, value.toFloat()).apply {
+                    duration = 380
+                    interpolator = OvershootInterpolator(0.6f)
                     addUpdateListener {
-                        progress = it.animatedValue as Float
+                        activeFraction = it.animatedValue as Float
+                        animProgress = it.animatedFraction
                         invalidate()
                     }
+                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                            activeFraction = value.toFloat()
+                            animProgress = 1f
+                            animator = null
+                            invalidate()
+                        }
+                    })
                     start()
                 }
                 invalidate()
             }
-        private var previous: Int = 0
-        private var progress: Float = 1f
+
+        /** Animated notch/circle position in item units (0f..3f). */
+        private var activeFraction: Float = 0f
+        private var animProgress: Float = 1f
         private var animator: ValueAnimator? = null
 
-        private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val circleBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            setShadowLayer(14f, 0f, 4f, Color.argb(46, 23, 35, 59))
+        }
+        private val barBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = BORDER
             style = Paint.Style.STROKE
+        }
+        private val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            setShadowLayer(12f, 0f, 5f, Color.argb(90, 89, 41, 198))
         }
         private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = GREEN
@@ -1782,91 +1802,126 @@ class MainActivity : Activity() {
         private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
         }
+        private val barPath = Path()
 
         init {
             isClickable = true
             isFocusable = true
+            // Shadow layers on paths need a software layer.
+            setLayerType(LAYER_TYPE_SOFTWARE, null)
             contentDescription = "Bottom navigation, My Sheet selected"
         }
 
         private fun dp(v: Int): Float = v * resources.displayMetrics.density
         private fun dpF(v: Float): Float = v * resources.displayMetrics.density
 
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (animator == null) activeFraction = active.toFloat()
+        }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val w = width.toFloat()
             val h = height.toFloat()
-            // Floating bar: soft vertical gradient, white-to-lavender.
-            barPaint.shader = LinearGradient(
-                0f, 0f, 0f, h,
-                Color.WHITE, Color.parseColor("#E7EAF3"),
-                Shader.TileMode.CLAMP
+            if (w == 0f) return
+            val cellW = w / 4f
+            val activeX = cellW * (activeFraction + 0.5f)
+
+            // Geometry: bar top sits 28dp down so the raised active circle
+            // (radius 27dp, centre 30dp) rises above the bar into the notch.
+            val barTop = dp(28)
+            val corner = dp(24)
+            val notchHalf = dp(48)
+            val notchDepth = dp(26)
+
+            // Bar outline with smooth concave bezier notch at activeX.
+            barPath.reset()
+            barPath.moveTo(dp(1), barTop + corner)
+            barPath.quadTo(dp(1), barTop, corner, barTop)
+            barPath.lineTo(activeX - notchHalf, barTop)
+            barPath.cubicTo(
+                activeX - notchHalf * 0.55f, barTop,
+                activeX - dp(20), barTop + notchDepth,
+                activeX, barTop + notchDepth
             )
-            canvas.drawRoundRect(RectF(0f, 0f, w, h), dp(26), dp(26), barPaint)
-            circleBorderPaint.strokeWidth = dp(1)
-            canvas.drawRoundRect(RectF(0f, 0f, w, h), dp(26), dp(26), circleBorderPaint)
+            barPath.cubicTo(
+                activeX + dp(20), barTop + notchDepth,
+                activeX + notchHalf * 0.55f, barTop,
+                activeX + notchHalf, barTop
+            )
+            barPath.lineTo(w - corner, barTop)
+            barPath.quadTo(w - dp(1), barTop, w - dp(1), barTop + corner)
+            barPath.lineTo(w - dp(1), h - corner)
+            barPath.quadTo(w - dp(1), h - dp(1), w - corner, h - dp(1))
+            barPath.lineTo(corner, h - dp(1))
+            barPath.quadTo(dp(1), h - dp(1), dp(1), h - corner)
+            barPath.close()
+            canvas.drawPath(barPath, barPaint)
+            barBorderPaint.strokeWidth = dp(1)
+            canvas.drawPath(barPath, barBorderPaint)
 
-            val cy = dp(31)
+            val iconY = barTop + dp(25)
+            // Inactive outline icons + labels. An icon fades out as the
+            // travelling circle approaches it and fades back as it leaves.
             for (i in 0 until 4) {
-                val cx = w * (i + 0.5f) / 4f
+                val cx = cellW * (i + 0.5f)
+                val dist = kotlin.math.abs(i - activeFraction)
+                val iconAlpha = (dist * 1.5f).coerceIn(0f, 1f)
+                if (iconAlpha > 0.03f) {
+                    val icon = icons[i]
+                    if (icon != null) {
+                        val half = dp(11).toInt()
+                        icon.setTint(BLUE)
+                        icon.alpha = (255 * iconAlpha).toInt()
+                        icon.setBounds(
+                            (cx - half).toInt(), (iconY - half).toInt(),
+                            (cx + half).toInt(), (iconY + half).toInt()
+                        )
+                        icon.draw(canvas)
+                        icon.alpha = 255
+                    }
+                }
                 val isActive = i == active
-                // Animated emphasis: new active grows 21->24dp, previous shrinks.
-                val emphasis = when (i) {
-                    active -> progress
-                    previous -> 1f - progress
-                    else -> 0f
-                }
-                val radius = dpF(21f + 3f * emphasis)
-
-                if (emphasis > 0.01f) {
-                    circlePaint.shader = LinearGradient(
-                        cx - radius, cy - radius, cx + radius, cy + radius,
-                        PURPLE_LIGHT, PURPLE,
-                        Shader.TileMode.CLAMP
-                    )
-                    circlePaint.alpha = (90 + 165 * emphasis).toInt().coerceIn(0, 255)
-                } else {
-                    circlePaint.shader = null
-                    circlePaint.color = SOFT_PURPLE
-                    circlePaint.alpha = 255
-                }
-                canvas.drawCircle(cx, cy, radius, circlePaint)
-                circlePaint.alpha = 255
-                if (!isActive) {
-                    circleBorderPaint.strokeWidth = dp(1)
-                    canvas.drawCircle(cx, cy, radius, circleBorderPaint)
-                }
-
-                // Unique menu icon, tinted white on active, steel-blue otherwise.
-                val icon = icons[i]
-                if (icon != null) {
-                    val iconSize = dpF(22f + 2f * emphasis).toInt()
-                    val half = iconSize / 2
-                    icon.setTint(if (emphasis > 0.5f) Color.WHITE else BLUE)
-                    icon.setBounds(
-                        (cx - half).toInt(), (cy - half).toInt(),
-                        (cx + half).toInt(), (cy + half).toInt()
-                    )
-                    icon.draw(canvas)
-                }
-
-                // Mr. S's signature green U-arc under the active circle.
-                if (isActive) {
-                    arcPaint.strokeWidth = dp(5)
-                    arcPaint.alpha = (255 * progress).toInt().coerceIn(0, 255)
-                    val r = dp(30)
-                    canvas.drawArc(
-                        RectF(cx - r, cy - r + dp(9), cx + r, cy + r + dp(9)),
-                        28f, 124f, false, arcPaint
-                    )
-                    arcPaint.alpha = 255
-                }
-
                 labelPaint.textSize = dp(10)
                 labelPaint.typeface =
                     if (isActive) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 labelPaint.color = if (isActive) PURPLE else MUTED
-                canvas.drawText(labels[i], cx, h - dp(9), labelPaint)
+                canvas.drawText(labels[i], cx, h - dp(10), labelPaint)
+            }
+
+            // Raised active circle travelling with the notch.
+            val cy = dp(30)
+            val pop = 0.92f + 0.08f * animProgress
+            val radius = dpF(27f * pop)
+            circlePaint.shader = LinearGradient(
+                activeX - radius, cy - radius, activeX + radius, cy + radius,
+                PURPLE_LIGHT, PURPLE,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(activeX, cy, radius, circlePaint)
+            circlePaint.shader = null
+
+            // Green U-arc segment under the circle, inside the notch —
+            // the half-circular check from Mr. S's original sheet.
+            arcPaint.strokeWidth = dp(4)
+            val arcR = radius + dp(5)
+            canvas.drawArc(
+                RectF(activeX - arcR, cy - arcR, activeX + arcR, cy + arcR),
+                32f, 116f, false, arcPaint
+            )
+
+            // Active menu icon, white, with a small pop as it settles.
+            val activeIcon = icons[active]
+            if (activeIcon != null) {
+                val half = (dp(12) * pop).toInt()
+                activeIcon.setTint(Color.WHITE)
+                activeIcon.alpha = 255
+                activeIcon.setBounds(
+                    (activeX - half).toInt(), (cy - half).toInt(),
+                    (activeX + half).toInt(), (cy + half).toInt()
+                )
+                activeIcon.draw(canvas)
             }
         }
 
@@ -1875,7 +1930,6 @@ class MainActivity : Activity() {
                 // Whole quarter-width x full-height cell is the touch target
                 // (well over 48dp on any phone).
                 val index = (event.x / width * 4).toInt().coerceIn(0, 3)
-                contentDescription = "Bottom navigation, ${labels[index]} selected"
                 performClick()
                 onSelect(index)
                 return true
