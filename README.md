@@ -192,3 +192,33 @@ personal summary (meal rate, My Due, Due to Me). Extra cost is fixed at
   with JDK 17 + Android 35 + Kotlin 2.0.21 (aapt2 link, kotlinc,
   d8, zipalign, apksigner): APK builds, signs and contains both
   font assets. Lesson: never write `/*` inside a Kotlin block comment.
+
+### Unslop pass (2026-12-28, Mr. S: "Apply unslop in ui. App")
+- Method: unslop by Damir Sokolovsky (@heydamir),
+  https://github.com/heydamir/unslop, CC BY 4.0. Direction: exact,
+  warm, ledger-like; world = shared mess notebook / market list;
+  moments = Bangla monthly report table + due figure; signature =
+  travelling-notch nav with green arc + black square check boxes.
+- Spacing: consistent card padding/rhythm, section-label rhythm.
+- Color: violet/pink/cyan mesh and glass-everywhere removed. Warm
+  paper page (#F7F4EE), solid surfaces (#FDFBF7) with hairline
+  borders, restrained shadow. One accent: Mr. S's purple. Teal is
+  functional only (checked meal), red/green only for due state.
+  Header is quiet (ink title, small purple rule), no gradient/mint.
+- Icons: all emoji removed. Original line vector icons for
+  morning (sun), lunch (bowl), dinner (moon); status dot + text for
+  due; locked state is text/dash, not a lock emoji.
+- Copy: sentence-case section labels, decorative subtitles cut,
+  plain lock/update messages, no exclamation marks.
+- Type: Tiro Bangla kept whole-app; hierarchy by size/color,
+  synthetic bold only for titles, primary action and key figures.
+- Layout/details: radius by size (controls 10, cards 16, chips 6),
+  neutral stat figures, ledger table styling (header band, faint
+  row banding, totals bold), version/update is a quiet footer row
+  on Summary only (Check for update still functional).
+- Motion: notch glide kept, 320ms ease-out settle, no overshoot.
+- Verified locally with JDK 17 + Android 35 + Kotlin 2.0.21 manual
+  pipeline (aapt2 compile/link, kotlinc, d8, zipalign, apksigner):
+  signed app-debug.apk 1.2 MB, meal icons + Tiro assets inside.
+  Same v1.5.0 / versionCode 3, logic/Supabase unchanged.
+  Previews regenerated in Tiro Bangla (labelled mocks).

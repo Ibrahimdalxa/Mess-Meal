@@ -10,19 +10,12 @@ import android.content.res.ColorStateList
 import android.net.Uri
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RadialGradient
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
-import android.graphics.PixelFormat
-import android.graphics.Rect
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.graphics.Outline
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -37,11 +30,12 @@ import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.OvershootInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -67,19 +61,12 @@ import kotlin.math.max
  * Mess Meal — meal management for a 9-person hostel mess.
  * Same Supabase backend and accounts as the web version.
  *
- * v1.5.0 professional redesign: Mr. S's identity kept (purple, teal, mint,
- * steel-blue, black square check boxes, circular icon-pill nav with
- * unique menu icons and the green U-arc),
- * rebuilt on a card system with proper status-bar insets, a compact type
- * scale and an 8dp spacing grid. Glass layer rebuilt to Liquid Glass rules
- * learned from stormaref/LiquidGlassSkill (MIT; technique adapted to native
- * Android, no code copied): uneven ambient mesh backdrop first, colorless
- * low-alpha tint (colour arrives from the backdrop), three-part rim
- * highlights + dark hairline, no nested glass surfaces, tiered frost
- * (chip / panel / modal). Refraction is simulated at the rim (lens band,
- * corner boost, specular sheen) — Android programmatic Views on minSdk 26
- * have no safe live backdrop displacement, so no backdrop-blur hacks.
- * All logic unchanged.
+ * v1.5.0 unslop pass (method: unslop by Damir Sokolovsky, CC BY 4.0):
+ * exact, warm, ledger-like. Warm paper background, solid surfaces with
+ * hairlines, one accent (Mr. S's purple), no mesh, no glass chrome, no
+ * emoji icons, sentence-case labels. Signature kept: travelling-notch
+ * nav with green arc and black square check boxes. Moments: the Bangla
+ * monthly report table and the due figure. All logic unchanged.
  *
  * Whole-app typeface: Tiro Bangla (Google Fonts, SIL OFL 1.1), applied
  * at Mr. S's request to every text surface the app draws (helpers,
@@ -96,26 +83,25 @@ import kotlin.math.max
 class MainActivity : Activity() {
 
     companion object {
-        val PURPLE = Color.parseColor("#5929C6")
-        val PURPLE_LIGHT = Color.parseColor("#7A3FF2")
-        val TEAL = Color.parseColor("#2FAB83")
+        val PURPLE = Color.parseColor("#5929C6") // the one accent (sheet identity)
+        val TEAL = Color.parseColor("#177A5B") // functional only: checked meal
         val TEAL_DARK = Color.parseColor("#0B5C43")
-        val MINT = Color.parseColor("#1FE0B0")
-        val BLUE = Color.parseColor("#2060A0")
-        val GREEN = Color.parseColor("#00D400")
-        val PAGE = Color.parseColor("#E8EAF2")
-        val CARD = Color.argb(34, 255, 255, 255) // colorless glass tint ~13%
-        val BORDER = Color.argb(31, 30, 33, 45) // dark hairline rgba(30,33,45,0.12)
-        val INK = Color.parseColor("#17233B")
-        val MUTED = Color.parseColor("#46536B")
-        val SOFT_PURPLE = Color.argb(36, 122, 63, 242)
-        val SOFT_TEAL = Color.argb(36, 47, 171, 131)
-        val AMBER_BG = Color.argb(48, 240, 199, 94)
-        val AMBER_BORDER = Color.argb(90, 180, 130, 20)
-        val AMBER_TEXT = Color.parseColor("#7A5A00")
-        val RED = Color.parseColor("#C0392B")
-        val SOFT_RED = Color.argb(44, 220, 80, 70)
-        val SOFT_GREEN = Color.argb(44, 47, 171, 131)
+        val BLUE = Color.parseColor("#5E554A") // quiet icon/text role, not a hue
+        val GREEN = Color.parseColor("#1E9E4A") // signature arc only
+        val PAGE = Color.parseColor("#F7F4EE") // warm paper
+        val SURFACE = Color.parseColor("#FDFBF7")
+        val RAISED = Color.parseColor("#EFE9DF")
+        val BORDER = Color.argb(28, 31, 27, 22) // hairline, ink at ~11%
+        val INK = Color.parseColor("#1F1B16")
+        val MUTED = Color.parseColor("#5E554A")
+        val META = Color.parseColor("#7B7266")
+        val SOFT_PURPLE = Color.parseColor("#ECE7F7")
+        val SOFT_TEAL = Color.parseColor("#E3EFE8")
+        val AMBER_BG = Color.parseColor("#F6EEDC")
+        val AMBER_TEXT = Color.parseColor("#6B5310")
+        val RED = Color.parseColor("#B42318")
+        val SOFT_RED = Color.parseColor("#F9E9E6")
+        val SOFT_GREEN = Color.parseColor("#E6F2EA")
         const val EXTRA_TOTAL = 3680.0          // fixed every month: 3500 + 180
         const val EXTRA_SHARE = EXTRA_TOTAL / 9 // 408.888..., same for everyone
         const val MAX_MEMBERS = 9
@@ -278,13 +264,6 @@ class MainActivity : Activity() {
 
         val root = FrameLayout(this)
         root.setBackgroundColor(PAGE)
-        root.addView(
-            GlassBackgroundView(this),
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
 
         val scroll = ScrollView(this)
         scrollView = scroll
@@ -378,7 +357,7 @@ class MainActivity : Activity() {
                     text = loadingText
                     textSize = 15f
                     setTextColor(INK)
-                    typeface = tiroBold
+                    typeface = tiroRegular
                     setPadding(dp(16), 0, 0, 0)
                 })
             })
@@ -423,80 +402,57 @@ class MainActivity : Activity() {
             if (strokeDp > 0) setStroke(dp(strokeDp), strokeColor)
         }
 
-    private fun gradientBg(
-        from: Int, to: Int, radiusDp: Int,
-        strokeDp: Int = 0, strokeColor: Int = BORDER
-    ): GradientDrawable =
-        GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(from, to)
-        ).apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(radiusDp).toFloat()
-            if (strokeDp > 0) setStroke(dp(strokeDp), strokeColor)
-        }
+    // Paper-ledger surfaces: solid fill, hairline border, no glass, no
+    // gradient. Radius by size: controls 10, cards 16, chips 6.
+    private fun surfaceBg(
+        radiusDp: Int = 16, fill: Int = SURFACE
+    ): GradientDrawable = roundedBg(fill, radiusDp, 1, BORDER)
 
-    /**
-     * Liquid Glass surface (adapted from stormaref/LiquidGlassSkill, MIT).
-     * Tiers: 0 = chip (low alpha, rim top), 1 = panel/card/header/nav
-     * (colorless tint ~13% so backdrop hue shows through), 2 = modal
-     * (frost wash ~44% white over tint for readability), 3 = branded
-     * override (purple/teal tint 55%->42%, rim kept).
-     * Android note: alpha is a little above the skill's ~6% because there
-     * is no live backdrop blur/displacement on minSdk 26 programmatic
-     * Views; 10-18% keeps dark text legible over the busiest mesh while
-     * staying far below the old milky 65-78%.
-     */
-    private fun glassBg(radiusDp: Int = 20, tier: Int = 1): GlassDrawable =
-        GlassDrawable(resources.displayMetrics.density, radiusDp, tier)
-
-    private fun brandedGlassBg(
-        from: Int, to: Int, radiusDp: Int = 18
-    ): GlassDrawable = GlassDrawable(
-        resources.displayMetrics.density, radiusDp, 3, from, to
-    )
-
-    private fun chipGlassBg(radiusDp: Int = 999): GlassDrawable =
-        glassBg(radiusDp, tier = 0)
-
-    /** Pressed-state ripple foreground so glass controls feel responsive. */
+    /** Pressed-state ripple foreground. */
     private fun rippleFg(radiusDp: Int): RippleDrawable = RippleDrawable(
-        ColorStateList.valueOf(Color.argb(46, 89, 41, 198)),
+        ColorStateList.valueOf(Color.argb(28, 89, 41, 198)),
         null,
         roundedBg(Color.WHITE, radiusDp)
     )
 
-    private fun card(paddingDp: Int = 18): LinearLayout = LinearLayout(this).apply {
+    private fun card(paddingDp: Int = 16): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = glassBg(20)
-        elevation = dp(3).toFloat()
+        background = surfaceBg(16)
+        elevation = dp(1).toFloat()
         setPadding(dp(paddingDp), dp(paddingDp), dp(paddingDp), dp(paddingDp))
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(12) }
     }
 
-    private fun header(title: String, subtitle: String): LinearLayout =
+    // Quiet header: ink title, small purple rule, useful subtitle only.
+    private fun header(title: String, subtitle: String = ""): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = brandedGlassBg(Color.argb(175, 58, 20, 140), Color.argb(150, 89, 41, 198), 20)
-            elevation = dp(3).toFloat()
-            setPadding(dp(20), dp(16), dp(20), dp(16))
+            setPadding(dp(2), dp(8), dp(2), dp(4))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(16) }
+            ).apply { bottomMargin = dp(12) }
+            addView(View(this@MainActivity).apply {
+                background = roundedBg(PURPLE, 2)
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(3))
+                    .apply { bottomMargin = dp(10) }
+            })
             addView(TextView(this@MainActivity).apply {
                 text = title
-                textSize = 22f
+                textSize = 26f
                 typeface = tiroBold
-                setTextColor(MINT)
+                setTextColor(INK)
             })
-            addView(TextView(this@MainActivity).apply {
-                text = subtitle
-                textSize = 13f
-                typeface = tiroRegular
-                setTextColor(Color.argb(235, 255, 255, 255))
-                setPadding(0, dp(2), 0, 0)
-            })
+            if (subtitle.isNotEmpty()) {
+                addView(TextView(this@MainActivity).apply {
+                    text = subtitle
+                    textSize = 14f
+                    typeface = tiroRegular
+                    setTextColor(MUTED)
+                    setPadding(0, dp(4), 0, 0)
+                })
+            }
         }
 
     private fun text(
@@ -512,10 +468,10 @@ class MainActivity : Activity() {
 
     private fun caption(value: String): TextView = text(value, 13f, MUTED)
 
-    private fun sectionLabel(value: String): TextView = text(value, 12f, MUTED, bold = true).apply {
-        letterSpacing = 0.08f
-        setPadding(dp(2), dp(6), 0, dp(8))
-    }
+    private fun sectionLabel(value: String): TextView =
+        text(value, 13f, MUTED).apply {
+            setPadding(dp(2), dp(8), 0, dp(8))
+        }
 
     private fun row(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -528,62 +484,49 @@ class MainActivity : Activity() {
     private fun chip(value: String, bg: Int, fg: Int): TextView = TextView(this).apply {
         text = value
         textSize = 12f
-        typeface = tiroBold
+        typeface = tiroRegular
         setTextColor(fg)
         gravity = Gravity.CENTER
-        background = if (bg == TEAL) {
-            brandedGlassBg(
-                Color.argb(175, 8, 92, 67), Color.argb(150, 11, 107, 79), 999
-            )
-        } else {
-            GlassDrawable(
-                resources.displayMetrics.density, 999, 0,
-                Color.argb(46, Color.red(bg), Color.green(bg), Color.blue(bg)),
-                Color.argb(30, Color.red(bg), Color.green(bg), Color.blue(bg))
-            )
-        }
-        setPadding(dp(10), dp(4), dp(10), dp(4))
+        background = roundedBg(bg, 6, 1, BORDER)
+        setPadding(dp(8), dp(3), dp(8), dp(3))
         includeFontPadding = false
     }
 
     private fun primaryButton(value: String, bg: Int = PURPLE, fg: Int = Color.WHITE): Button =
         Button(this).apply {
             text = value
-            textSize = 16f
+            textSize = 15f
             typeface = tiroBold
             setTextColor(fg)
             isAllCaps = false
             minWidth = 0
             minHeight = 0
             stateListAnimator = null
-            background = when (bg) {
-                Color.parseColor("#E8EBF2") -> chipGlassBg(14)
-                TEAL -> brandedGlassBg(
-                    Color.argb(175, 8, 92, 67), Color.argb(150, 11, 107, 79), 14
-                )
-                else -> brandedGlassBg(
-                    Color.argb(175, 58, 20, 140), Color.argb(150, 89, 41, 198), 14
-                )
+            // Solid accent, or quiet raised surface for the locked state.
+            background = if (bg == PURPLE || bg == TEAL) {
+                roundedBg(PURPLE, 10)
+            } else {
+                roundedBg(RAISED, 10, 1, BORDER)
             }
-            elevation = dp(2).toFloat()
-            foreground = rippleFg(14)
+            elevation = 0f
+            foreground = rippleFg(10)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
             )
             setPadding(dp(16), 0, dp(16), 0)
         }
 
-    private fun outlineButton(value: String, fg: Int = BLUE): Button = Button(this).apply {
+    private fun outlineButton(value: String, fg: Int = INK): Button = Button(this).apply {
         text = value
         textSize = 15f
-        typeface = tiroBold
+        typeface = tiroRegular
         setTextColor(fg)
         isAllCaps = false
         minWidth = 0
         minHeight = 0
         stateListAnimator = null
-        background = chipGlassBg(14)
-        foreground = rippleFg(14)
+        background = surfaceBg(10)
+        foreground = rippleFg(10)
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
         )
@@ -597,8 +540,8 @@ class MainActivity : Activity() {
         textSize = 16f
         typeface = tiroRegular
         setTextColor(INK)
-        setHintTextColor(Color.parseColor("#9AA4B8"))
-        background = chipGlassBg(12)
+        setHintTextColor(META)
+        background = roundedBg(Color.WHITE, 10, 1, BORDER)
         isSingleLine = true
         imeOptions = EditorInfo.IME_ACTION_NEXT
         setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -617,10 +560,7 @@ class MainActivity : Activity() {
         textSize = 13f
         typeface = tiroRegular
         setTextColor(AMBER_TEXT)
-        background = GlassDrawable(
-            resources.displayMetrics.density, 12, 0,
-            Color.argb(52, 240, 199, 94), Color.argb(34, 240, 199, 94)
-        )
+        background = roundedBg(AMBER_BG, 12, 1, BORDER)
         setPadding(dp(14), dp(12), dp(14), dp(12))
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -637,14 +577,14 @@ class MainActivity : Activity() {
         val card = card(16)
         val top = row()
         top.addView(
-            text("📅  Date", 15f, INK, bold = true),
+            text("Date", 14f, MUTED),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
         val stateChip = chip("", SOFT_TEAL, TEAL_DARK)
         top.addView(stateChip)
         card.addView(top)
 
-        val formatted = text("", 18f, INK, bold = true).apply {
+        val formatted = text("", 18f, INK).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(12), 0, dp(10))
             isClickable = true
@@ -656,10 +596,10 @@ class MainActivity : Activity() {
         controls.gravity = Gravity.CENTER
         fun box(widthDp: Int): TextView = TextView(this).apply {
             textSize = 15f
-            typeface = tiroBold
+            typeface = tiroRegular
             setTextColor(INK)
             gravity = Gravity.CENTER
-            background = roundedBg(Color.argb(46, 255, 255, 255), 8, 2, Color.BLACK)
+            background = roundedBg(Color.WHITE, 6, 2, INK)
             layoutParams = LinearLayout.LayoutParams(dp(widthDp), dp(40))
             includeFontPadding = false
             isClickable = true
@@ -681,12 +621,8 @@ class MainActivity : Activity() {
                 current.isBefore(today) -> "Past day"
                 else -> "Future day"
             }
-            stateChip.background = GlassDrawable(
-                resources.displayMetrics.density, 999, 0,
-                if (current.isBefore(today)) Color.argb(52, 240, 199, 94)
-                else Color.argb(46, 47, 171, 131),
-                if (current.isBefore(today)) Color.argb(34, 240, 199, 94)
-                else Color.argb(30, 47, 171, 131)
+            stateChip.background = roundedBg(
+                if (current.isBefore(today)) AMBER_BG else SOFT_TEAL, 6, 1, BORDER
             )
             stateChip.setTextColor(
                 if (current.isBefore(today)) AMBER_TEXT else TEAL_DARK
@@ -713,15 +649,15 @@ class MainActivity : Activity() {
 
         fun arrow(value: String, delta: Long): Button = Button(this).apply {
             text = value
-            textSize = 15f
-            typeface = tiroBold
-            setTextColor(BLUE)
+            textSize = 18f
+            typeface = tiroRegular
+            setTextColor(INK)
             isAllCaps = false
             minWidth = 0
             minHeight = 0
             stateListAnimator = null
-            background = chipGlassBg(12)
-            foreground = rippleFg(12)
+            background = roundedBg(RAISED, 8, 1, BORDER)
+            foreground = rippleFg(8)
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
             setPadding(0, 0, 0, 0)
             setOnClickListener { select(current.plusDays(delta)) }
@@ -738,9 +674,9 @@ class MainActivity : Activity() {
         boxes.addView(yyyy.apply {
             (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(6)
         })
-        controls.addView(arrow("◀", -1))
+        controls.addView(arrow("‹", -1))
         controls.addView(boxes)
-        controls.addView(arrow("▶", 1))
+        controls.addView(arrow("›", 1))
         card.addView(controls)
         paint()
         return card
@@ -767,7 +703,7 @@ class MainActivity : Activity() {
         var tab = "login"
         val segmented = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = null // no nested glass: tabs sit directly on the panel
+            background = null // tabs sit directly on the panel
             setPadding(dp(4), dp(4), dp(4), dp(4))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -778,7 +714,7 @@ class MainActivity : Activity() {
         val nameField = field("Your name")
         val pinField = field("4–8 digit PIN", password = true)
         val pin2Field = field("Type PIN again", password = true)
-        val pin2Label = text("Confirm PIN", 14f, INK, bold = true)
+        val pin2Label = text("Confirm PIN", 14f, INK)
         val memberCount = caption("")
         val submit = primaryButton("Log in")
 
@@ -789,20 +725,15 @@ class MainActivity : Activity() {
             )) {
                 btn.text = value
                 btn.textSize = 15f
-                btn.typeface = tiroBold
+                btn.typeface = tiro(bold = tab == key)
                 btn.isAllCaps = false
                 btn.minWidth = 0
                 btn.minHeight = 0
                 btn.stateListAnimator = null
                 val selected = tab == key
-                btn.setTextColor(if (selected) TEAL_DARK else MUTED)
-                btn.background = if (selected) {
-                    GlassDrawable(
-                        resources.displayMetrics.density, 11, 0,
-                        Color.argb(52, 47, 171, 131), Color.argb(34, 47, 171, 131)
-                    )
-                } else null
-                btn.foreground = rippleFg(11)
+                btn.setTextColor(if (selected) INK else MUTED)
+                btn.background = if (selected) roundedBg(RAISED, 8) else null
+                btn.foreground = rippleFg(8)
                 btn.layoutParams =
                     LinearLayout.LayoutParams(0, dp(48), 1f)
             }
@@ -817,9 +748,9 @@ class MainActivity : Activity() {
         segmented.addView(registerTab)
         form.addView(segmented)
 
-        form.addView(text("Name", 14f, INK, bold = true))
+        form.addView(text("Name", 14f, INK))
         form.addView(nameField)
-        form.addView(text("PIN", 14f, INK, bold = true))
+        form.addView(text("PIN", 14f, INK))
         form.addView(pinField)
         form.addView(pin2Label)
         form.addView(pin2Field)
@@ -849,7 +780,7 @@ class MainActivity : Activity() {
         submit.setOnClickListener {
             val name = nameField.text.toString().trim()
             val pin = pinField.text.toString().trim()
-            if (name.length < 2) { toast("Please enter your name."); return@setOnClickListener }
+            if (name.length < 2) { toast("Enter your name."); return@setOnClickListener }
             if (!pin.matches(Regex("\\d{4,8}"))) {
                 toast("PIN must be 4–8 digits."); return@setOnClickListener
             }
@@ -881,8 +812,8 @@ class MainActivity : Activity() {
                     pinHash = hash
                     saveSession()
                     toast(
-                        if (tab == "register") "Welcome, $memberName ✓ Registered."
-                        else "Welcome back, $memberName ✓"
+                        if (tab == "register") "Welcome, $memberName. Registered."
+                        else "Welcome back, $memberName."
                     )
                     showScreen(0)
                 }
@@ -938,7 +869,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, dp(8), 0)
         }
-        names.addView(text(memberName ?: "", 17f, INK, bold = true))
+        names.addView(text(memberName ?: "", 17f, INK))
         names.addView(caption("Mess member"))
         r.addView(
             names,
@@ -947,14 +878,14 @@ class MainActivity : Activity() {
         r.addView(Button(this).apply {
             text = "Log out"
             textSize = 15f
-            typeface = tiroBold
+            typeface = tiroRegular
             setTextColor(PURPLE)
             isAllCaps = false
             minWidth = 0
             minHeight = 0
             stateListAnimator = null
             background = null
-            foreground = rippleFg(12)
+            foreground = rippleFg(8)
             setPadding(dp(10), dp(12), dp(6), dp(12))
             setOnClickListener { logout() }
         })
@@ -975,50 +906,47 @@ class MainActivity : Activity() {
     private fun paintCheck(box: TextView, checked: Boolean, locked: Boolean) {
         when {
             locked -> {
-                box.text = if (checked) "✓" else "🔒"
-                box.textSize = if (checked) 22f else 15f
-                box.setTextColor(Color.parseColor("#8A93A6"))
+                box.text = if (checked) "✓" else "–"
+                box.textSize = if (checked) 22f else 18f
+                box.setTextColor(META)
                 box.background = roundedBg(
-                    Color.argb(36, 255, 255, 255), 8, 2, Color.parseColor("#8A93A6")
+                    RAISED, 6, 2, META
                 )
             }
             checked -> {
                 box.text = "✓"
                 box.textSize = 24f
                 box.setTextColor(Color.WHITE)
-                box.background = brandedGlassBg(Color.argb(200, 8, 92, 67), Color.argb(185, 11, 107, 79), 8)
+                box.background = roundedBg(TEAL_DARK, 6, 2, TEAL_DARK)
             }
             else -> {
                 box.text = ""
-                box.background = roundedBg(Color.argb(40, 255, 255, 255), 8, 2, Color.BLACK)
+                box.background = roundedBg(Color.WHITE, 6, 2, INK)
             }
         }
     }
 
     private fun mealCard(
-        emoji: String, name: String, subtitle: String, locked: Boolean,
+        iconRes: Int, name: String, subtitle: String, locked: Boolean,
         onTap: () -> Unit
     ): Pair<LinearLayout, TextView> {
         val card = card()
-        (card.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(10)
+        (card.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(8)
         card.isClickable = true
         card.isFocusable = true
-        card.foreground = rippleFg(20)
+        card.foreground = rippleFg(16)
         val r = row()
-        r.addView(TextView(this).apply {
-            text = emoji
-            textSize = 20f
-            typeface = tiroRegular // emoji glyph falls back to system font
-            gravity = Gravity.CENTER
-            // No nested surface: emoji sits directly on the glass panel.
-            includeFontPadding = false
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+        r.addView(ImageView(this).apply {
+            setImageResource(iconRes)
+            setColorFilter(MUTED)
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+            contentDescription = null
         })
         val labels = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, dp(8), 0)
         }
-        labels.addView(text(name, 17f, INK, bold = true))
+        labels.addView(text(name, 16f, INK))
         labels.addView(caption(subtitle))
         r.addView(
             labels,
@@ -1034,9 +962,8 @@ class MainActivity : Activity() {
 
     private fun showMySheet() {
         content.removeAllViews()
-        content.addView(header("My Sheet", "Your daily meals and bazar"))
+        content.addView(header("My Sheet"))
         content.addView(profileCard())
-        content.addView(updateCard())
         content.addView(dateCard(myDate) { date ->
             myDate = date
             showMySheet()
@@ -1048,27 +975,27 @@ class MainActivity : Activity() {
         // Bazar lock: past months are read-only; running/future months open.
         val bazarLocked = YearMonth.from(myDate).isBefore(YearMonth.now(DHAKA))
 
-        content.addView(sectionLabel("MEALS"))
+        content.addView(sectionLabel("Meals"))
         val boxes = HashMap<String, TextView>()
-        for ((key, emoji, name, subtitle) in listOf(
-            listOf("morning", "🌅", "Morning", "0.5 meal"),
-            listOf("lunch", "🍛", "Lunch", "1 meal"),
-            listOf("dinner", "🌙", "Dinner", "1 meal")
+        for ((key, iconRes, name, subtitle) in listOf(
+            listOf("morning", R.drawable.ic_meal_morning, "Morning", "0.5 meal"),
+            listOf("lunch", R.drawable.ic_meal_lunch, "Lunch", "1 meal"),
+            listOf("dinner", R.drawable.ic_meal_dinner, "Dinner", "1 meal")
         )) {
-            val (cardView, box) = mealCard(emoji, name, subtitle, mealLocked) {
+            val (cardView, box) = mealCard(iconRes as Int, name as String, subtitle as String, mealLocked) {
                 if (mealLocked) {
-                    toast("🔒 Previous day locked — meals can be changed for today and future days only.")
+                    toast("Previous day locked — meals can be changed for today and future days only.")
                 } else {
-                    toggleMeal(key, boxes)
+                    toggleMeal(key as String, boxes)
                 }
             }
-            boxes[key] = box
+            boxes[key as String] = box
             content.addView(cardView)
         }
         if (mealLocked) {
             content.addView(
                 infoBanner(
-                    "🔒 Previous day locked. This day is already saved — meals " +
+                    "Previous day locked. This day is already saved — meals " +
                         "can be checked or unchecked for today and future days only."
                 )
             )
@@ -1081,16 +1008,16 @@ class MainActivity : Activity() {
 
         val bazarBtn = if (bazarLocked) {
             primaryButton(
-                "🧺  Submit bazar list 🔒",
-                Color.parseColor("#E8EBF2"), MUTED
+                "Submit bazar list (locked)",
+                RAISED, MUTED
             )
         } else {
-            primaryButton("🧺  Submit bazar list", TEAL, Color.WHITE)
+            primaryButton("Submit bazar list", TEAL, Color.WHITE)
         }
         (bazarBtn.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(12)
         bazarBtn.setOnClickListener {
             if (bazarLocked) {
-                toast("🔒 Previous month locked — bazar can be submitted for the running month and future months only.")
+                toast("Previous month locked — bazar can be submitted for the running month and future months only.")
             } else {
                 openBazarSheet()
             }
@@ -1099,7 +1026,7 @@ class MainActivity : Activity() {
         if (bazarLocked) {
             content.addView(
                 infoBanner(
-                    "🔒 Previous month locked. Bazar submission is open for " +
+                    "Previous month locked. Bazar submission is open for " +
                         "the running month and future months."
                 )
             )
@@ -1148,7 +1075,7 @@ class MainActivity : Activity() {
                 }
                 texts.addView(text(names, 15f, INK))
                 texts.addView(
-                    text(money(entryTotal), 16f, TEAL_DARK, bold = true)
+                    text(money(entryTotal), 16f, INK)
                         .apply { setPadding(0, dp(4), 0, 0) }
                 )
                 entryRow.addView(
@@ -1157,19 +1084,19 @@ class MainActivity : Activity() {
                 )
                 val entryId = entry.optString("id")
                 if (bazarLocked) {
-                    entryRow.addView(text("🔒", 15f, MUTED))
+                    entryRow.addView(caption("Locked"))
                 } else {
                     entryRow.addView(Button(this).apply {
                         text = "Delete"
                         textSize = 14f
-                        typeface = tiroBold
+                        typeface = tiroRegular
                         setTextColor(RED)
                         isAllCaps = false
                         minWidth = 0
                         minHeight = 0
                         stateListAnimator = null
                         background = null
-                        foreground = rippleFg(12)
+                        foreground = rippleFg(8)
                         setPadding(dp(12), dp(12), dp(4), dp(12))
                         setOnClickListener { deleteBazar(entryId) }
                     })
@@ -1178,7 +1105,7 @@ class MainActivity : Activity() {
                 bazarList.addView(entryCard)
             }
             bazarTitle.text =
-                if (bazarRows.length() > 0) "MY BAZAR THIS DAY — ${money(total)}" else ""
+                if (bazarRows.length() > 0) "My bazar this day — ${money(total)}" else ""
             bazarTitle.visibility =
                 if (bazarRows.length() > 0) View.VISIBLE else View.GONE
         })
@@ -1192,7 +1119,7 @@ class MainActivity : Activity() {
 
     private fun toggleMeal(key: String, boxes: Map<String, TextView>) {
         if (myDate.isBefore(todayDhaka())) {
-            toast("🔒 Previous day locked — meals can be changed for today and future days only.")
+            toast("Previous day locked — meals can be changed for today and future days only.")
             return
         }
         if (savingMeal) return
@@ -1217,7 +1144,7 @@ class MainActivity : Activity() {
         }, fail = { msg ->
             savingMeal = false
             if (msg.contains("LOCKED_PAST_DAY")) {
-                toast("🔒 Previous day locked — that date can no longer be changed.")
+                toast("Previous day locked — that date can no longer be changed.")
             } else {
                 toast("Could not save meal: $msg")
             }
@@ -1243,7 +1170,7 @@ class MainActivity : Activity() {
                     showMySheet()
                 }, fail = { msg ->
                     if (msg.contains("LOCKED_PAST_MONTH")) {
-                        toast("🔒 Previous month locked — that bazar entry can no longer be deleted.")
+                        toast("Previous month locked — that bazar entry can no longer be deleted.")
                         showMySheet()
                     } else {
                         toast(msg)
@@ -1258,15 +1185,15 @@ class MainActivity : Activity() {
     /** Bottom-sheet-style bazar dialog: item cards, live total, submit. */
     private fun openBazarSheet() {
         if (YearMonth.from(myDate).isBefore(YearMonth.now(DHAKA))) {
-            toast("🔒 Previous month locked — bazar can be submitted for the running month and future months only.")
+            toast("Previous month locked — bazar can be submitted for the running month and future months only.")
             return
         }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = glassBg(20, tier = 2) // modal frost tier
+            background = surfaceBg(16)
             setPadding(dp(20), dp(20), dp(20), dp(16))
         }
-        container.addView(text("🧺 Bazar List", 20f, INK, bold = true))
+        container.addView(text("Bazar list", 20f, INK, bold = true))
         container.addView(
             caption(
                 myDate.format(
@@ -1280,17 +1207,17 @@ class MainActivity : Activity() {
         val totalCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = null // no nested glass inside modal
+            background = null
             setPadding(dp(16), dp(14), dp(16), dp(14))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(4); bottomMargin = dp(14) }
         }
         totalCard.addView(
-            text("Total cost", 15f, TEAL_DARK, bold = true),
+            text("Total cost", 15f, MUTED),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
-        val totalValue = text(money(0.0), 20f, TEAL_DARK, bold = true)
+        val totalValue = text(money(0.0), 20f, INK, bold = true)
         totalCard.addView(totalValue)
 
         val itemFields = ArrayList<Pair<EditText, EditText>>()
@@ -1307,8 +1234,8 @@ class MainActivity : Activity() {
             textSize = 15f
             typeface = tiroRegular
             setTextColor(INK)
-            setHintTextColor(Color.parseColor("#9AA4B8"))
-background = chipGlassBg(12)
+            setHintTextColor(META)
+background = roundedBg(RAISED, 8, 1, BORDER)
             isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_NEXT
             setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -1323,7 +1250,7 @@ background = chipGlassBg(12)
             val itemCard = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = null // rows separated by spacing, not surfaces
+                background = null
                 elevation = 0f
                 setPadding(dp(10), dp(10), dp(10), dp(10))
                 layoutParams = LinearLayout.LayoutParams(
@@ -1353,7 +1280,7 @@ background = chipGlassBg(12)
             itemCard.addView(Button(this).apply {
                 text = "✕"
                 textSize = 15f
-                typeface = tiroBold
+                typeface = tiroRegular
                 setTextColor(RED)
                 isAllCaps = false
                 minWidth = 0
@@ -1374,7 +1301,7 @@ background = chipGlassBg(12)
         addItemRow()
         addItemRow()
 
-        container.addView(outlineButton("+ Add item").apply {
+        container.addView(outlineButton("Add item").apply {
             (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(12)
             setOnClickListener { addItemRow() }
         })
@@ -1383,7 +1310,7 @@ background = chipGlassBg(12)
         val scroll = ScrollView(this)
         scroll.addView(container)
         val dialog = AlertDialog.Builder(this).setView(scroll).create()
-        val submit = primaryButton("Submit bazar", TEAL, Color.WHITE)
+        val submit = primaryButton("Submit bazar")
         val cancel = outlineButton("Cancel", MUTED).apply {
             (layoutParams as LinearLayout.LayoutParams).topMargin = dp(10)
             setOnClickListener { dialog.dismiss() }
@@ -1417,11 +1344,11 @@ background = chipGlassBg(12)
                         .put("p_total", total)
                 )
             }, done = {
-                toast("Bazar submitted ✓ Total ${money(total)}")
+                toast("Bazar submitted. Total ${money(total)}.")
                 showMySheet()
             }, fail = { msg ->
                 if (msg.contains("LOCKED_PAST_MONTH")) {
-                    toast("🔒 Previous month locked — bazar can be submitted for the running month and future months only.")
+                    toast("Previous month locked — bazar can be submitted for the running month and future months only.")
                     showMySheet()
                 } else {
                     toast(msg)
@@ -1434,45 +1361,38 @@ background = chipGlassBg(12)
             android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         )
         dialog.window?.setBackgroundDrawable(
-            roundedBg(Color.TRANSPARENT, 24)
+            roundedBg(Color.TRANSPARENT, 16)
         )
     }
 
     // ---------------- In-app update check (GitHub Releases) ----------------
 
-    /** Compact settings card: version left, Check for update right. */
+    // Quiet footer row (Summary only): version + update check.
     private fun updateCard(): LinearLayout {
-        val card = card()
         val r = row()
-        val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        labels.addView(caption("Version"))
-        labels.addView(
-            text(APP_VERSION, 16f, INK, bold = true)
-                .apply { setPadding(0, dp(2), 0, 0) }
-        )
+        r.setPadding(dp(2), dp(8), dp(2), 0)
         r.addView(
-            labels,
+            caption("Version $APP_VERSION"),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
         r.addView(Button(this).apply {
             text = "Check for update"
             textSize = 14f
-            typeface = tiroBold
-            setTextColor(Color.WHITE)
+            typeface = tiroRegular
+            setTextColor(PURPLE)
             isAllCaps = false
             minWidth = 0
             minHeight = 0
             stateListAnimator = null
-            background = brandedGlassBg(Color.argb(175, 8, 92, 67), Color.argb(150, 11, 107, 79), 999)
-            foreground = rippleFg(999)
+            background = null
+            foreground = rippleFg(8)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)
             )
-            setPadding(dp(16), 0, dp(16), 0)
+            setPadding(dp(12), 0, dp(4), 0)
             setOnClickListener { checkForUpdate() }
         })
-        card.addView(r)
-        return card
+        return r
     }
 
     /** Compare dotted versions; returns >0 if a is newer than b. */
@@ -1541,7 +1461,7 @@ background = chipGlassBg(12)
                     val newVersion = latestTag.removePrefix("v").removePrefix("V")
                     val notes = releaseNotes.trim().take(600)
                     AlertDialog.Builder(this)
-                        .setTitle("Update available 🎉")
+                        .setTitle("Update available")
                         .setMessage(
                             "Version $newVersion is available " +
                                 "(you have $APP_VERSION)." +
@@ -1558,7 +1478,7 @@ background = chipGlassBg(12)
                         .show()
                         .also { styleDialog(it) }
                 }
-                else -> toast("You are on the latest version ✓ ($APP_VERSION)")
+                else -> toast("You are on the latest version ($APP_VERSION).")
             }
         })
     }
@@ -1566,13 +1486,18 @@ background = chipGlassBg(12)
     // ---------------- Dashboard ----------------
 
     private fun statCard(
-        emoji: String, name: String, accent: Int
+        iconRes: Int, name: String
     ): Pair<LinearLayout, TextView> {
         val card = card(12)
         (card.layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
         card.gravity = Gravity.CENTER_HORIZONTAL
-        card.addView(text(emoji, 20f, INK).apply { gravity = Gravity.CENTER })
-        val count = text("0", 28f, accent, bold = true).apply {
+        card.addView(ImageView(this).apply {
+            setImageResource(iconRes)
+            setColorFilter(MUTED)
+            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+            contentDescription = null
+        })
+        val count = text("0", 28f, INK).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, dp(2))
         }
@@ -1584,25 +1509,23 @@ background = chipGlassBg(12)
 
     private fun showDashboard() {
         content.removeAllViews()
-        content.addView(header("Dashboard", "All 9 members, one day at a glance"))
+        content.addView(header("Dashboard"))
         content.addView(dateCard(dashDate) { date ->
             dashDate = date
             showDashboard()
         })
 
-        content.addView(sectionLabel("TOTAL MEALS"))
+        content.addView(sectionLabel("Total meals"))
         val stats = row()
         stats.gravity = Gravity.TOP
         val counts = HashMap<String, TextView>()
         val specs = listOf(
-            Triple("morning", "🌅", "Morning"),
-            Triple("lunch", "🍛", "Lunch"),
-            Triple("dinner", "🌙", "Dinner")
+            Triple("morning", R.drawable.ic_meal_morning, "Morning"),
+            Triple("lunch", R.drawable.ic_meal_lunch, "Lunch"),
+            Triple("dinner", R.drawable.ic_meal_dinner, "Dinner")
         )
         for ((index, spec) in specs.withIndex()) {
-            val (cardView, count) = statCard(
-                spec.second, spec.third, if (index == 1) TEAL_DARK else PURPLE
-            )
+            val (cardView, count) = statCard(spec.second, spec.third)
             counts[spec.first] = count
             val params = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             if (index > 0) params.leftMargin = dp(10)
@@ -1613,25 +1536,12 @@ background = chipGlassBg(12)
         ).apply { bottomMargin = dp(12) }
         content.addView(stats)
 
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = brandedGlassBg(Color.argb(175, 8, 92, 67), Color.argb(150, 11, 107, 79), 20)
-            elevation = dp(2).toFloat()
-            setPadding(dp(20), dp(18), dp(20), dp(18))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
-        }
-        hero.addView(text("🧺  Total Bazar", 14f, Color.WHITE, bold = true))
-        val bazarValue = text(money(0.0), 30f, Color.WHITE, bold = true)
+        val hero = card(16)
+        hero.addView(text("Total bazar", 13f, MUTED))
+        val bazarValue = text(money(0.0), 30f, INK, bold = true)
             .apply { setPadding(0, dp(6), 0, dp(2)) }
         hero.addView(bazarValue)
-        hero.addView(
-            text(
-                "Submitted by all members on this date",
-                13f, Color.argb(235, 255, 255, 255)
-            )
-        )
+        hero.addView(caption("Submitted by all members on this date"))
         content.addView(hero)
 
         val dateStr = dashDate.toString()
@@ -1702,36 +1612,36 @@ background = chipGlassBg(12)
     private fun monthCard(month: YearMonth, onChange: (YearMonth) -> Unit): LinearLayout {
         val card = card()
         val r = row()
-        r.addView(chip("Monthly", TEAL, Color.WHITE))
+        r.addView(chip("Month", SOFT_PURPLE, PURPLE))
         val picker = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         fun arrow(value: String, delta: Long): Button = Button(this).apply {
             text = value
-            textSize = 15f
-            typeface = tiroBold
-            setTextColor(BLUE)
+            textSize = 18f
+            typeface = tiroRegular
+            setTextColor(INK)
             isAllCaps = false
             minWidth = 0
             minHeight = 0
             stateListAnimator = null
-            background = chipGlassBg(12)
-            foreground = rippleFg(12)
+            background = roundedBg(RAISED, 8, 1, BORDER)
+            foreground = rippleFg(8)
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
             setPadding(0, 0, 0, 0)
             setOnClickListener { onChange(month.plusMonths(delta)) }
         }
-        picker.addView(arrow("◀", -1))
+        picker.addView(arrow("‹", -1))
         picker.addView(text(
             month.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)),
-            16f, INK, bold = true
+            16f, INK
         ).apply {
             gravity = Gravity.CENTER
             setPadding(dp(6), 0, dp(6), 0)
             minWidth = dp(80)
         })
-        picker.addView(arrow("▶", 1))
+        picker.addView(arrow("›", 1))
         r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         r.addView(picker)
         card.addView(r)
@@ -1744,23 +1654,18 @@ background = chipGlassBg(12)
     ): TextView = TextView(this).apply {
         text = value
         textSize = 14f
-        typeface = tiro(bold = bold || header)
-        setTextColor(
-            when {
-                header -> PURPLE
-                bold -> INK
-                else -> Color.parseColor("#33415C")
-            }
-        )
+        typeface = tiro(bold = bold)
+        setTextColor(if (header) MUTED else INK)
         gravity = if (alignEnd) Gravity.END else Gravity.START
         setPadding(dp(10), dp(9), dp(10), dp(9))
         includeFontPadding = true // Bangla matra/conjuncts clip without it
-        if (header) setBackgroundColor(Color.argb(26, 122, 63, 242))
-        else if (zebra) setBackgroundColor(Color.argb(18, 255, 255, 255))
+        // Ledger rules: header band, faint row banding, totals bold.
+        if (header) setBackgroundColor(RAISED)
+        else if (zebra) setBackgroundColor(Color.parseColor("#F7F2E9"))
     }
 
     private fun tableCard(table: TableLayout, scrollable: Boolean = false): LinearLayout {
-        val card = card(8)
+        val card = card(4)
         if (scrollable) {
             val scroll = HorizontalScrollView(this)
             scroll.isHorizontalScrollBarEnabled = false
@@ -1779,16 +1684,16 @@ background = chipGlassBg(12)
 
     private fun showFullSheet() {
         content.removeAllViews()
-        content.addView(header("Full Sheet", "Monthly meals and the full report"))
+        content.addView(header("Full Sheet"))
         content.addView(monthCard(fullMonth) { month ->
             fullMonth = month
             showFullSheet()
         })
 
-        content.addView(sectionLabel("MEALS BY MEMBER"))
+        content.addView(sectionLabel("Meals by member"))
         val mainTable = TableLayout(this)
         content.addView(tableCard(mainTable))
-        content.addView(sectionLabel("MONTHLY REPORT"))
+        content.addView(sectionLabel("Monthly report"))
         val reportTable = TableLayout(this)
         content.addView(tableCard(reportTable, scrollable = true))
         val reportNote = caption("")
@@ -1810,7 +1715,7 @@ background = chipGlassBg(12)
                 val member = d.members.getOrNull(i)
                 val zebra = i % 2 == 1
                 mainTable.addView(TableRow(this).apply {
-                    addView(cell(member?.name ?: "—", bold = true, zebra = zebra))
+                    addView(cell(member?.name ?: "—", zebra = zebra))
                     addView(
                         cell(
                             if (member != null)
@@ -1847,7 +1752,7 @@ background = chipGlassBg(12)
                 val balance = bazar - foodExtra
                 val zebra = index % 2 == 1
                 reportTable.addView(TableRow(this).apply {
-                    addView(cell(member.name, bold = true, zebra = zebra))
+                    addView(cell(member.name, zebra = zebra))
                     addView(cell(mealFmt(meals), alignEnd = true, zebra = zebra))
                     addView(cell(money(bazar), alignEnd = true, zebra = zebra))
                     addView(cell(money(food), alignEnd = true, zebra = zebra))
@@ -1883,12 +1788,12 @@ background = chipGlassBg(12)
     // ---------------- Summary ----------------
 
     private fun summaryStat(
-        emoji: String, name: String, accent: Int
+        name: String
     ): Pair<LinearLayout, TextView> {
         val card = card()
         (card.layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
-        card.addView(caption("$emoji  $name"))
-        val value = text("0", 24f, accent, bold = true)
+        card.addView(caption(name))
+        val value = text("0", 24f, INK)
             .apply { setPadding(0, dp(6), 0, 0) }
         card.addView(value)
         return card to value
@@ -1896,7 +1801,7 @@ background = chipGlassBg(12)
 
     private fun showSummary() {
         content.removeAllViews()
-        content.addView(header("Summary", "Your month, settled clearly"))
+        content.addView(header("Summary"))
         content.addView(monthCard(sumMonth) { month ->
             sumMonth = month
             showSummary()
@@ -1904,8 +1809,8 @@ background = chipGlassBg(12)
 
         val grid = row()
         grid.gravity = Gravity.TOP
-        val (mealCard, mealValue) = summaryStat("🍽", "Total meal", PURPLE)
-        val (rateCard, rateValue) = summaryStat("⚖", "Meal rate", TEAL_DARK)
+        val (mealCard, mealValue) = summaryStat("Total meal")
+        val (rateCard, rateValue) = summaryStat("Meal rate")
         grid.addView(
             mealCard,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -1920,25 +1825,26 @@ background = chipGlassBg(12)
         ).apply { bottomMargin = dp(12) }
         content.addView(grid)
 
-        val (bazarCard, bazarValue) = summaryStat("🧺", "Total Bazar (mine)", INK)
+        val (bazarCard, bazarValue) = summaryStat("Total bazar (mine)")
         (bazarCard.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(12)
         content.addView(bazarCard)
 
-        // Due hero: red when I owe the mess, green when the mess owes me.
-        val dueHero = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = glassBg(20)
-            elevation = dp(3).toFloat()
-            setPadding(dp(20), dp(18), dp(20), dp(18))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
+        // Due figure is the moment: plain surface, status dot + text,
+        // amount in functional red/green only.
+        val dueHero = card(16)
+        val dueHead = row()
+        val dueDot = View(this).apply {
+            background = roundedBg(META, 999)
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8))
+                .apply { rightMargin = dp(8) }
         }
-        val dueTitle = text("My Due", 14f, MUTED, bold = true)
+        val dueTitle = text("My due", 14f, MUTED)
+        dueHead.addView(dueDot)
+        dueHead.addView(dueTitle)
         val dueAmount = text(money(0.0), 32f, INK, bold = true)
             .apply { setPadding(0, dp(6), 0, dp(2)) }
         val dueSub = caption("Settling this month…")
-        dueHero.addView(dueTitle)
+        dueHero.addView(dueHead)
         dueHero.addView(dueAmount)
         dueHero.addView(dueSub)
         content.addView(dueHero)
@@ -1962,34 +1868,31 @@ background = chipGlassBg(12)
             bazarValue.text = money(myBazar)
             when {
                 balance < 0 -> {
-                    dueHero.background = GlassDrawable(
-                        resources.displayMetrics.density, 20, 1,
-                        Color.argb(52, 220, 80, 70), Color.argb(34, 220, 80, 70)
-                    )
-                    dueTitle.text = "🔴  My Due — pay to mess"
+                    dueHero.background = roundedBg(SOFT_RED, 16, 1, BORDER)
+                    dueDot.background = roundedBg(RED, 999)
+                    dueTitle.text = "My due — pay to mess"
                     dueTitle.setTextColor(RED)
                     dueAmount.text = money(-balance)
                     dueAmount.setTextColor(RED)
-                    dueSub.text = "Due to Me: ${money(0.0)}"
+                    dueSub.text = "Due to me: ${money(0.0)}"
                 }
                 balance > 0 -> {
-                    dueHero.background = GlassDrawable(
-                        resources.displayMetrics.density, 20, 1,
-                        Color.argb(52, 47, 171, 131), Color.argb(34, 47, 171, 131)
-                    )
-                    dueTitle.text = "🟢  Due to Me — mess pays you"
+                    dueHero.background = roundedBg(SOFT_GREEN, 16, 1, BORDER)
+                    dueDot.background = roundedBg(TEAL_DARK, 999)
+                    dueTitle.text = "Due to me — mess pays you"
                     dueTitle.setTextColor(TEAL_DARK)
                     dueAmount.text = money(balance)
                     dueAmount.setTextColor(TEAL_DARK)
-                    dueSub.text = "My Due: ${money(0.0)}"
+                    dueSub.text = "My due: ${money(0.0)}"
                 }
                 else -> {
-                    dueHero.background = glassBg(20)
-                    dueTitle.text = "✓  Settled — nothing due"
+                    dueHero.background = surfaceBg(16)
+                    dueDot.background = roundedBg(PURPLE, 999)
+                    dueTitle.text = "Settled — nothing due"
                     dueTitle.setTextColor(PURPLE)
                     dueAmount.text = money(0.0)
                     dueAmount.setTextColor(INK)
-                    dueSub.text = "My Due: ${money(0.0)}  •  Due to Me: ${money(0.0)}"
+                    dueSub.text = "My due: ${money(0.0)}  •  Due to me: ${money(0.0)}"
                 }
             }
             sumNote.text =
@@ -2000,315 +1903,13 @@ background = chipGlassBg(12)
         })
     }
 
-    /**
-     * Liquid Glass drawable — technique adapted from
-     * stormaref/LiquidGlassSkill (MIT), no code copied. Two-layer model:
-     * this drawable is only tint + rim over the ambient mesh backdrop;
-     * colour arrives from behind, the tint itself stays colorless.
-     *
-     * Rim = three inset highlights (top white 55%, hairline white 12%,
-     * bottom white 6%) + dark hairline border rgba(30,33,45,0.12).
-     * Refraction is simulated: a bright 1-2dp lens band just inside the
-     * rim with a violet->cyan fringe, corner-boost brightening, a
-     * diagonal specular sheen, and a faint inner shadow opposite the
-     * light. There is no live backdrop displacement (not safely available
-     * to programmatic Views on minSdk 26) — stated honestly, no hacks.
-     */
-    class GlassDrawable(
-        private val density: Float,
-        radiusDp: Int,
-        private val tier: Int,
-        private val tintFrom: Int? = null,
-        private val tintTo: Int? = null
-    ) : Drawable() {
-        private val radius = radiusDp * density
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private var alphaScale = 255
-        private var tintFilter: android.graphics.ColorFilter? = null
-        // Cached shaders: recreated only when bounds/alpha change, not per draw.
-        private var cachedW = -1
-        private var cachedH = -1
-        private var cachedAlpha = -1
-        private var tintShader: LinearGradient? = null
-        private var sheenShader: LinearGradient? = null
-        private var innerShadowShader: LinearGradient? = null
-        private var lensShader: LinearGradient? = null
-
-        private fun scaled(color: Int): Int =
-            Color.argb(
-                Color.alpha(color) * alphaScale / 255,
-                Color.red(color), Color.green(color), Color.blue(color)
-            )
-
-        override fun draw(canvas: Canvas) {
-            val b = bounds
-            if (b.width() == 0 || b.height() == 0) return
-            val rect = RectF(
-                b.left + 0.5f * density, b.top + 0.5f * density,
-                b.right - 0.5f * density, b.bottom - 0.5f * density
-            )
-            val r = minOf(radius, minOf(rect.width(), rect.height()) / 2f)
-            val path = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
-
-            // --- Tint layer (colorless unless branded override) ---
-            val from: Int
-            val to: Int
-            when {
-                tintFrom != null && tintTo != null -> { from = tintFrom; to = tintTo }
-                tier == 2 -> { // modal: frost wash ~44% white over tint
-                    from = Color.argb(150, 255, 255, 255)
-                    to = Color.argb(128, 242, 243, 247)
-                }
-                tier == 0 -> { // chip: low alpha, rim top only
-                    from = Color.argb(40, 255, 255, 255)
-                    to = Color.argb(26, 242, 243, 247)
-                }
-                else -> { // panel: white -> 70% gray at ~13% (see glassBg note)
-                    from = Color.argb(34, 255, 255, 255)
-                    to = Color.argb(24, 178, 182, 191)
-                }
-            }
-            if (cachedW != b.width() || cachedH != b.height() ||
-                cachedAlpha != alphaScale
-            ) {
-                cachedW = b.width(); cachedH = b.height(); cachedAlpha = alphaScale
-                tintShader = LinearGradient(
-                    rect.left, rect.top, rect.right, rect.bottom,
-                    scaled(from), scaled(to), Shader.TileMode.CLAMP
-                )
-                // Very faint top light only — no diagonal sheen stripes.
-                sheenShader = LinearGradient(
-                    rect.left, rect.top, rect.left, rect.top + rect.height() * 0.45f,
-                    intArrayOf(
-                        scaled(Color.argb(18, 255, 255, 255)),
-                        scaled(Color.argb(0, 255, 255, 255))
-                    ),
-                    null, Shader.TileMode.CLAMP
-                )
-                innerShadowShader = LinearGradient(
-                    rect.left, rect.bottom - 10f * density,
-                    rect.left, rect.bottom,
-                    intArrayOf(
-                        scaled(Color.argb(0, 30, 33, 45)),
-                        scaled(Color.argb(14, 30, 33, 45))
-                    ),
-                    null, Shader.TileMode.CLAMP
-                )
-                lensShader = LinearGradient(
-                    rect.left, rect.top, rect.right, rect.bottom,
-                    intArrayOf(
-                        scaled(Color.argb(36, 167, 139, 250)),
-                        scaled(Color.argb(30, 255, 255, 255)),
-                        scaled(Color.argb(36, 103, 232, 249))
-                    ),
-                    null, Shader.TileMode.CLAMP
-                )
-            }
-            paint.colorFilter = tintFilter
-            paint.style = Paint.Style.FILL
-            paint.shader = tintShader
-            canvas.drawPath(path, paint)
-            paint.shader = null
-
-            canvas.save()
-            canvas.clipPath(path)
-            paint.shader = sheenShader
-            canvas.drawRect(rect, paint)
-            paint.shader = innerShadowShader
-            canvas.drawRect(rect, paint)
-            paint.shader = null
-            canvas.restore()
-
-            // --- Simulated refraction lens band inside the rim ---
-            val bandInset = 2.2f * density
-            val bandRect = RectF(
-                rect.left + bandInset, rect.top + bandInset,
-                rect.right - bandInset, rect.bottom - bandInset
-            )
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 1.2f * density
-            paint.shader = lensShader
-            canvas.drawRoundRect(
-                bandRect, maxOf(0f, r - bandInset), maxOf(0f, r - bandInset), paint
-            )
-            paint.shader = null
-
-            // Corner boost: brighter lensing where curvature is highest.
-            paint.color = scaled(Color.argb(70, 255, 255, 255))
-            paint.strokeWidth = 1.6f * density
-            paint.strokeCap = Paint.Cap.ROUND
-            val cr = r
-            if (cr > 4f * density) {
-                canvas.drawArc(
-                    RectF(rect.left, rect.top, rect.left + 2 * cr, rect.top + 2 * cr),
-                    180f, 70f, false, paint
-                )
-                canvas.drawArc(
-                    RectF(rect.right - 2 * cr, rect.top, rect.right, rect.top + 2 * cr),
-                    290f, 70f, false, paint
-                )
-            }
-            paint.strokeCap = Paint.Cap.BUTT
-
-            // --- Three-part rim highlights ---
-            // 1) Top inset highlight, white 55%.
-            paint.color = scaled(Color.argb(115, 255, 255, 255))
-            paint.strokeWidth = 1f * density
-            val topInset = 1f * density
-            if (r > topInset) {
-                canvas.drawArc(
-                    RectF(
-                        rect.left + topInset, rect.top + topInset,
-                        rect.left + topInset + 2 * (r - topInset),
-                        rect.top + topInset + 2 * (r - topInset)
-                    ),
-                    180f, 90f, false, paint
-                )
-                canvas.drawArc(
-                    RectF(
-                        rect.right - topInset - 2 * (r - topInset),
-                        rect.top + topInset,
-                        rect.right - topInset,
-                        rect.top + topInset + 2 * (r - topInset)
-                    ),
-                    270f, 90f, false, paint
-                )
-            }
-            canvas.drawLine(
-                rect.left + r, rect.top + topInset,
-                rect.right - r, rect.top + topInset, paint
-            )
-            // 2) Hairline inset, white 12%, all around.
-            paint.color = scaled(Color.argb(31, 255, 255, 255))
-            val hairInset = 1.8f * density
-            canvas.drawRoundRect(
-                RectF(
-                    rect.left + hairInset, rect.top + hairInset,
-                    rect.right - hairInset, rect.bottom - hairInset
-                ),
-                maxOf(0f, r - hairInset), maxOf(0f, r - hairInset), paint
-            )
-            // 3) Bottom inset highlight, white 6%.
-            paint.color = scaled(Color.argb(15, 255, 255, 255))
-            if (r > topInset) {
-                canvas.drawArc(
-                    RectF(
-                        rect.left + topInset,
-                        rect.bottom - topInset - 2 * (r - topInset),
-                        rect.left + topInset + 2 * (r - topInset),
-                        rect.bottom - topInset
-                    ),
-                    90f, 90f, false, paint
-                )
-                canvas.drawArc(
-                    RectF(
-                        rect.right - topInset - 2 * (r - topInset),
-                        rect.bottom - topInset - 2 * (r - topInset),
-                        rect.right - topInset, rect.bottom - topInset
-                    ),
-                    0f, 90f, false, paint
-                )
-            }
-            canvas.drawLine(
-                rect.left + r, rect.bottom - topInset,
-                rect.right - r, rect.bottom - topInset, paint
-            )
-
-            // Dark hairline border rgba(30,33,45,0.12).
-            paint.color = scaled(Color.argb(31, 30, 33, 45))
-            paint.strokeWidth = 1f * density
-            canvas.drawRoundRect(rect, r, r, paint)
-            paint.style = Paint.Style.FILL
-            paint.colorFilter = null
-        }
-
-        override fun setAlpha(alpha: Int) { alphaScale = alpha; invalidateSelf() }
-        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
-            tintFilter = colorFilter; invalidateSelf()
-        }
-        /** Rounded outline so elevation shadows follow the glass corners. */
-        override fun getOutline(outline: Outline) {
-            val b = bounds
-            if (b.width() == 0 || b.height() == 0) return
-            val r = minOf(radius, minOf(b.width(), b.height()) / 2f)
-            outline.setRoundRect(b, r)
-            outline.alpha = 1f
-        }
-        @Deprecated("Deprecated in Java")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-    }
-
-    /**
-     * Ambient mesh backdrop — built FIRST, before any glass (Liquid Glass
-     * rule 1). Uneven, off-centre violet/pink/cyan/teal radial glows over a
-     * light lavender-gray page, strong enough that colorless panels pick
-     * up hue from behind. With no panels it must still look deliberate.
-     */
-    class GlassBackgroundView(context: Context) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private var cachedW = 0
-        private var cachedH = 0
-        private var shaders: List<Shader> = emptyList()
-        private var circles: List<FloatArray> = emptyList()
-
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            cachedW = w; cachedH = h
-            if (w == 0 || h == 0) { shaders = emptyList(); return }
-            val wf = w.toFloat(); val hf = h.toFloat()
-            fun glow(cx: Float, cy: Float, r: Float, color: Int): Pair<Shader, FloatArray> =
-                RadialGradient(
-                    cx, cy, r,
-                    intArrayOf(
-                        color,
-                        Color.argb(0, Color.red(color), Color.green(color), Color.blue(color))
-                    ),
-                    floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
-                ) to floatArrayOf(cx, cy, r)
-            // Reference-level subtlety: violet ~20%, pink ~16%, cyan ~14%
-            // over light gray-lavender — calm pastel, uneven but quiet.
-            val glows = listOf(
-                glow(wf * 0.05f, hf * 0.04f, wf * 1.15f, Color.argb(51, 139, 92, 246)),
-                glow(wf * 1.05f, hf * 0.26f, wf * 0.95f, Color.argb(41, 236, 72, 153)),
-                glow(wf * 0.85f, hf * 0.58f, wf * 0.85f, Color.argb(36, 6, 182, 212)),
-                glow(wf * 0.0f, hf * 0.78f, wf * 1.0f, Color.argb(36, 20, 184, 166)),
-                glow(wf * 0.75f, hf * 1.05f, wf * 1.0f, Color.argb(31, 99, 102, 241))
-            )
-            shaders = listOf(
-                LinearGradient(
-                    0f, 0f, wf * 0.7f, hf,
-                    intArrayOf(
-                        Color.parseColor("#E8EAF2"),
-                        Color.parseColor("#EDEAF4"),
-                        Color.parseColor("#E7F0EE")
-                    ),
-                    null, Shader.TileMode.CLAMP
-                )
-            ) + glows.map { it.first }
-            circles = glows.map { it.second }
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            if (width == 0 || height == 0 || shaders.isEmpty()) return
-            paint.shader = shaders[0]
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-            for (i in circles.indices) {
-                paint.shader = shaders[i + 1]
-                val c = circles[i]
-                canvas.drawCircle(c[0], c[1], c[2], paint)
-            }
-            paint.shader = null
-        }
-    }
-
     // ---------- Bottom nav: reference-style travelling notch ----------
     // White bar whose top edge dips in a smooth concave semicircular notch
     // at the active menu. The purple active circle sits raised inside the
     // notch (white icon, green U-arc segment underneath — Mr. S's signature
     // half-circle check). Inactive menus are simple steel-blue outline icons
     // on the white bar. On switching, notch + circle glide horizontally to
-    // the new menu with a soft overshoot settle.
+    // the new menu with an ease-out settle.
 
     class BottomNavView(
         context: Context,
@@ -2346,8 +1947,8 @@ background = chipGlassBg(12)
                 animator?.cancel()
                 val generation = ++animGeneration
                 animator = ValueAnimator.ofFloat(activeFraction, value.toFloat()).apply {
-                    duration = 380
-                    interpolator = OvershootInterpolator(0.6f)
+                    duration = 320
+                    interpolator = DecelerateInterpolator()
                     addUpdateListener {
                         activeFraction = it.animatedValue as Float
                         invalidate()
@@ -2372,20 +1973,15 @@ background = chipGlassBg(12)
         private var pressedIndex = -1
 
         private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            // Menu-tier frost: heavier white wash so scrolling content
-            // under the bar never fights the icons/labels.
-            color = Color.argb(178, 250, 251, 253)
+            // Solid paper surface so scrolling content never fights icons.
+            color = SURFACE
         }
         private val barBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(31, 30, 33, 45) // dark hairline
-            style = Paint.Style.STROKE
-        }
-        private val barRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(200, 255, 255, 255) // bright top rim on frost
+            color = BORDER
             style = Paint.Style.STROKE
         }
         private val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            setShadowLayer(10f, 0f, 4f, Color.argb(70, 89, 41, 198))
+            setShadowLayer(8f, 0f, 3f, Color.argb(46, 31, 27, 22))
         }
         private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = GREEN
@@ -2398,8 +1994,8 @@ background = chipGlassBg(12)
         private val barPath = Path()
         private val barClipPath = Path()
         private val barShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(178, 250, 251, 253)
-            setShadowLayer(18f, 0f, 6f, Color.argb(26, 30, 33, 45))
+            color = SURFACE
+            setShadowLayer(14f, 0f, 4f, Color.argb(26, 31, 27, 22))
         }
 
         init {
@@ -2435,7 +2031,7 @@ background = chipGlassBg(12)
             val h = height.toFloat()
             if (w == 0f) return
             val cellW = w / 4f
-            // Clamp overshoot at edge menus so notch/circle never leave bar.
+            // Clamp at edge menus so notch/circle never leave the bar.
             val drawnFraction = activeFraction.coerceIn(0f, 3f)
             val activeX = cellW * (drawnFraction + 0.5f)
 
@@ -2480,12 +2076,6 @@ background = chipGlassBg(12)
             canvas.save()
             canvas.clipPath(barClipPath)
             canvas.drawPath(barPath, barPaint)
-            // Rim highlight along the top/notch edge, then hairline border.
-            canvas.save()
-            canvas.clipRect(0f, barTop, w, barTop + dp(30))
-            barRimPaint.strokeWidth = dp(1)
-            canvas.drawPath(barPath, barRimPaint)
-            canvas.restore()
             barBorderPaint.strokeWidth = dp(1)
             canvas.drawPath(barPath, barBorderPaint)
             canvas.restore()
@@ -2494,7 +2084,7 @@ background = chipGlassBg(12)
             if (pressedIndex in 0..3) {
                 val px = cellW * (pressedIndex + 0.5f)
                 val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.argb(26, 89, 41, 198)
+                    color = Color.argb(20, 89, 41, 198)
                 }
                 canvas.drawCircle(px, iconY, dp(22), pressPaint)
             }
@@ -2508,7 +2098,7 @@ background = chipGlassBg(12)
                     val icon = icons[i]
                     if (icon != null) {
                         val half = dp(11).toInt()
-                        icon.setTint(BLUE)
+                        icon.setTint(MUTED)
                         icon.alpha = (255 * iconAlpha).toInt()
                         icon.setBounds(
                             (cx - half).toInt(), (iconY - half).toInt(),
@@ -2537,25 +2127,7 @@ background = chipGlassBg(12)
             val settle = 1f - minOf(1f, kotlin.math.abs(active - drawnFraction))
             val pop = 0.94f + 0.06f * settle
             val radius = dpF(26f * pop)
-            circlePaint.shader = LinearGradient(
-                activeX - radius, cy - radius, activeX + radius, cy + radius,
-                Color.argb(235, 106, 54, 214), Color.argb(235, 74, 31, 168),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(activeX, cy, radius, circlePaint)
-            circlePaint.shader = null
-            // Glossy glass highlight on the active circle.
-            val glossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(56, 255, 255, 255)
-            }
-            canvas.drawOval(
-                RectF(
-                    activeX - radius * 0.62f, cy - radius * 0.88f,
-                    activeX + radius * 0.30f, cy - radius * 0.18f
-                ),
-                glossPaint
-            )
-
+            circlePaint.color = PURPLE
             // Green U-arc segment under the circle, inside the notch —
             // the half-circular check from Mr. S's original sheet.
             arcPaint.strokeWidth = dp(4)

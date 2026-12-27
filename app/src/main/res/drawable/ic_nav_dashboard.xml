@@ -6,29 +6,29 @@
     <!-- Original design: 2x2 dashboard grid, one tile filled, mini bars -->
     <path
         android:pathData="M4,4 L11,4 L11,11 L4,11 Z"
-        android:fillColor="#2060A0" />
+        android:fillColor="#5E554A" />
     <path
         android:pathData="M13,4 L20,4 L20,11 L13,11 Z"
         android:fillColor="#00000000"
-        android:strokeColor="#2060A0"
+        android:strokeColor="#5E554A"
         android:strokeWidth="1.8"
         android:strokeLineJoin="round" />
     <path
         android:pathData="M4,13 L11,13 L11,20 L4,20 Z"
         android:fillColor="#00000000"
-        android:strokeColor="#2060A0"
+        android:strokeColor="#5E554A"
         android:strokeWidth="1.8"
         android:strokeLineJoin="round" />
     <path
         android:pathData="M13,20 L13,13 L20,13 L20,20 Z"
         android:fillColor="#00000000"
-        android:strokeColor="#2060A0"
+        android:strokeColor="#5E554A"
         android:strokeWidth="1.8"
         android:strokeLineJoin="round" />
     <path
         android:pathData="M15.4,17.6 L15.4,15.6 M17.7,17.6 L17.7,14.4"
         android:fillColor="#00000000"
-        android:strokeColor="#2060A0"
+        android:strokeColor="#5E554A"
         android:strokeWidth="1.7"
         android:strokeLineCap="round" />
 </vector>
