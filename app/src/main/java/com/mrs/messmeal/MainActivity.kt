@@ -49,22 +49,39 @@ import kotlin.math.max
 /**
  * Mess Meal — meal management for a 9-person hostel mess.
  * Same Supabase backend and accounts as the web version.
- * UI follows Mr. S's sheet: purple pill headers, teal pills, steel-blue
- * bold labels, thick black square boxes, grey dot nav with green U-arc.
+ *
+ * v1.5.0 professional redesign: Mr. S's identity kept (purple, teal, mint,
+ * steel-blue, black square check boxes, grey dot nav with green U-arc),
+ * rebuilt on a card system with proper status-bar insets, a compact type
+ * scale and an 8dp spacing grid. All logic unchanged.
  */
 class MainActivity : Activity() {
 
     companion object {
         val PURPLE = Color.parseColor("#5929C6")
+        val PURPLE_LIGHT = Color.parseColor("#7A3FF2")
         val TEAL = Color.parseColor("#2FAB83")
+        val TEAL_DARK = Color.parseColor("#0B5C43")
         val MINT = Color.parseColor("#1FE0B0")
         val BLUE = Color.parseColor("#2060A0")
         val GREEN = Color.parseColor("#00D400")
-        val CHECK_GREEN = Color.parseColor("#0A9D2E")
+        val PAGE = Color.parseColor("#F6F7FB")
+        val CARD = Color.WHITE
+        val BORDER = Color.parseColor("#E3E7F2")
+        val INK = Color.parseColor("#17233B")
+        val MUTED = Color.parseColor("#68738A")
+        val SOFT_PURPLE = Color.parseColor("#EEF0FF")
+        val SOFT_TEAL = Color.parseColor("#E2F4EE")
+        val AMBER_BG = Color.parseColor("#FFF4D6")
+        val AMBER_BORDER = Color.parseColor("#F0C75E")
+        val AMBER_TEXT = Color.parseColor("#7A5A00")
+        val RED = Color.parseColor("#C0392B")
+        val SOFT_RED = Color.parseColor("#FDECEA")
+        val SOFT_GREEN = Color.parseColor("#E5F7EC")
         const val EXTRA_TOTAL = 3680.0          // fixed every month: 3500 + 180
         const val EXTRA_SHARE = EXTRA_TOTAL / 9 // 408.888..., same for everyone
         const val MAX_MEMBERS = 9
-        const val APP_VERSION = "1.1.0"
+        const val APP_VERSION = "1.5.0"
         const val GITHUB_LATEST_RELEASE =
             "https://api.github.com/repos/Ibrahimdalxa/Mess-Meal/releases/latest"
         val DHAKA: ZoneId = ZoneId.of("Asia/Dhaka")
@@ -91,15 +108,16 @@ class MainActivity : Activity() {
     private var memberName: String? = null
     private var pinHash: String? = null
 
-    private var myDate: LocalDate = LocalDate.now(ZoneId.of("Asia/Dhaka"))
-    private var dashDate: LocalDate = LocalDate.now(ZoneId.of("Asia/Dhaka"))
-    private var fullMonth: YearMonth = YearMonth.now(ZoneId.of("Asia/Dhaka"))
-    private var sumMonth: YearMonth = YearMonth.now(ZoneId.of("Asia/Dhaka"))
+    private var myDate: LocalDate = LocalDate.now(DHAKA)
+    private var dashDate: LocalDate = LocalDate.now(DHAKA)
+    private var fullMonth: YearMonth = YearMonth.now(DHAKA)
+    private var sumMonth: YearMonth = YearMonth.now(DHAKA)
 
     private var myMorning = false
     private var myLunch = false
     private var myDinner = false
     private var savingMeal = false
+    private var mealLockedNow = false
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
     private fun toast(msg: String) =
@@ -112,14 +130,29 @@ class MainActivity : Activity() {
         memberName = prefs.getString("name", null)
         pinHash = prefs.getString("pinHash", null)
 
+        // Light page background in the status bar, dark readable icons,
+        // content padded below it — header never overlaps the clock.
+        window.statusBarColor = PAGE
+        window.navigationBarColor = Color.WHITE
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        val statusTop = statusBarHeight()
+
         val root = FrameLayout(this)
-        root.setBackgroundColor(Color.WHITE)
+        root.setBackgroundColor(PAGE)
 
         val scroll = ScrollView(this)
+        scroll.isFillViewport = true
         content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL
-        content.setPadding(dp(18), dp(14), dp(18), dp(120))
-        scroll.addView(content)
+        content.setPadding(dp(20), statusTop + dp(12), dp(20), dp(112))
+        scroll.addView(
+            content,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
         root.addView(
             scroll,
             FrameLayout.LayoutParams(
@@ -129,15 +162,21 @@ class MainActivity : Activity() {
         )
 
         nav = BottomNavView(this) { index -> showScreen(index) }
+        nav.elevation = dp(8).toFloat()
         val navParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(92), Gravity.BOTTOM
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(72), Gravity.BOTTOM
         )
-        navParams.setMargins(dp(10), 0, dp(10), dp(8))
+        navParams.setMargins(dp(16), 0, dp(16), dp(12))
         root.addView(nav, navParams)
 
         setContentView(root)
 
         if (memberId != null && pinHash != null) showScreen(0) else showAuth()
+    }
+
+    private fun statusBarHeight(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
     }
 
     private fun saveSession() {
@@ -169,8 +208,8 @@ class MainActivity : Activity() {
                 addView(ProgressBar(this@MainActivity))
                 addView(TextView(this@MainActivity).apply {
                     text = loadingText
-                    textSize = 17f
-                    setTextColor(BLUE)
+                    textSize = 15f
+                    setTextColor(INK)
                     typeface = Typeface.DEFAULT_BOLD
                     setPadding(dp(16), 0, 0, 0)
                 })
@@ -189,10 +228,10 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    // ---------------- UI building blocks (per UI sheet) ----------------
+    // ---------------- Design system ----------------
 
     private fun roundedBg(
-        color: Int, radiusDp: Int, strokeDp: Int = 0, strokeColor: Int = Color.BLACK
+        color: Int, radiusDp: Int, strokeDp: Int = 0, strokeColor: Int = BORDER
     ): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -201,40 +240,63 @@ class MainActivity : Activity() {
             if (strokeDp > 0) setStroke(dp(strokeDp), strokeColor)
         }
 
-    private fun header(title: String): TextView = TextView(this).apply {
-        text = title
-        textSize = 24f
-        typeface = Typeface.DEFAULT_BOLD
-        setTextColor(MINT)
-        gravity = Gravity.CENTER
-        background = roundedBg(PURPLE, 999)
-        setPadding(dp(16), dp(10), dp(16), dp(10))
+    private fun gradientBg(
+        from: Int, to: Int, radiusDp: Int
+    ): GradientDrawable =
+        GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(from, to)
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+
+    private fun card(paddingDp: Int = 16): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = roundedBg(CARD, 18, 1)
+        elevation = dp(2).toFloat()
+        setPadding(dp(paddingDp), dp(paddingDp), dp(paddingDp), dp(paddingDp))
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(20) }
+        ).apply { bottomMargin = dp(12) }
     }
 
-    private fun pill(text: String, outline: Boolean = false): TextView = TextView(this).apply {
-        this.text = text
-        textSize = 18f
-        typeface = Typeface.DEFAULT_BOLD
-        setTextColor(if (outline) Color.parseColor("#0B3D2C") else Color.parseColor("#BFF5E2"))
-        background = roundedBg(TEAL, 999, if (outline) 4 else 0)
-        setPadding(dp(20), dp(7), dp(20), dp(7))
-    }
+    private fun header(title: String, subtitle: String): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = gradientBg(PURPLE, PURPLE_LIGHT, 24)
+            elevation = dp(4).toFloat()
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(16) }
+            addView(TextView(this@MainActivity).apply {
+                text = title
+                textSize = 22f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(MINT)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = subtitle
+                textSize = 13f
+                setTextColor(Color.parseColor("#D9CEFF"))
+                setPadding(0, dp(2), 0, 0)
+            })
+        }
 
-    private fun label(text: String, size: Float = 21f): TextView = TextView(this).apply {
-        this.text = text
+    private fun text(
+        value: String, size: Float, color: Int = INK, bold: Boolean = false
+    ): TextView = TextView(this).apply {
+        text = value
         textSize = size
-        typeface = Typeface.DEFAULT_BOLD
-        setTextColor(BLUE)
+        setTextColor(color)
+        typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        includeFontPadding = false
     }
 
-    private fun note(text: String): TextView = TextView(this).apply {
-        this.text = text
-        textSize = 14f
-        setTextColor(Color.parseColor("#5B7D99"))
-        setPadding(0, dp(8), 0, dp(8))
+    private fun caption(value: String): TextView = text(value, 13f, MUTED)
+
+    private fun sectionLabel(value: String): TextView = text(value, 13f, MUTED, bold = true).apply {
+        setPadding(dp(2), dp(4), 0, dp(8))
     }
 
     private fun row(): LinearLayout = LinearLayout(this).apply {
@@ -242,93 +304,143 @@ class MainActivity : Activity() {
         gravity = Gravity.CENTER_VERTICAL
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(10); bottomMargin = dp(10) }
+        )
     }
 
-    private fun spacerRow(left: View, right: View): LinearLayout = row().apply {
-        addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(right)
+    private fun chip(value: String, bg: Int, fg: Int): TextView = TextView(this).apply {
+        text = value
+        textSize = 12f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(fg)
+        gravity = Gravity.CENTER
+        background = roundedBg(bg, 999)
+        setPadding(dp(10), dp(4), dp(10), dp(4))
+        includeFontPadding = false
     }
 
-    private fun squareBox(
-        text: String, textColor: Int, textSize: Float = 34f, locked: Boolean = false
-    ): TextView =
-        TextView(this).apply {
-            this.text = text
-            this.textSize = textSize
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(if (locked) Color.parseColor("#8A8A8A") else textColor)
-            gravity = Gravity.CENTER
-            background = if (locked) {
-                roundedBg(Color.parseColor("#E8E8E8"), 0, 5, Color.parseColor("#9E9E9E"))
-            } else {
-                roundedBg(Color.WHITE, 0, 5)
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
-        }
-
-    private fun bigButton(text: String, bg: Int, fg: Int, outline: Boolean = true): Button =
+    private fun primaryButton(value: String, bg: Int = PURPLE, fg: Int = Color.WHITE): Button =
         Button(this).apply {
-            this.text = text
-            textSize = 19f
+            text = value
+            textSize = 16f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(fg)
             isAllCaps = false
-            background = roundedBg(bg, if (bg == Color.WHITE) 0 else 999, if (outline) 4 else 0)
+            minWidth = 0
+            minHeight = 0
+            stateListAnimator = null
+            background = roundedBg(bg, 14)
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(14); bottomMargin = dp(6) }
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
+            )
+            setPadding(dp(16), 0, dp(16), 0)
         }
 
-    private fun field(hint: String, numeric: Boolean = false, password: Boolean = false): EditText =
-        EditText(this).apply {
-            this.hint = hint
-            textSize = 19f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.BLACK)
-            background = roundedBg(Color.WHITE, 0, 4)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            inputType = when {
-                password -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-                numeric -> InputType.TYPE_CLASS_NUMBER
-                else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(8); bottomMargin = dp(16) }
+    private fun outlineButton(value: String, fg: Int = BLUE): Button = Button(this).apply {
+        text = value
+        textSize = 15f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(fg)
+        isAllCaps = false
+        minWidth = 0
+        minHeight = 0
+        stateListAnimator = null
+        background = roundedBg(Color.WHITE, 14, 1, Color.parseColor("#CBD5E1"))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+        )
+        setPadding(dp(16), 0, dp(16), 0)
+    }
+
+    private fun field(
+        hint: String, numeric: Boolean = false, password: Boolean = false
+    ): EditText = EditText(this).apply {
+        this.hint = hint
+        textSize = 16f
+        setTextColor(INK)
+        setHintTextColor(Color.parseColor("#9AA4B8"))
+        background = roundedBg(Color.parseColor("#FBFCFF"), 12, 1, Color.parseColor("#CBD5E1"))
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        inputType = when {
+            password -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            numeric -> InputType.TYPE_CLASS_NUMBER
+            else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
         }
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6); bottomMargin = dp(14) }
+    }
+
+    private fun infoBanner(value: String): TextView = TextView(this).apply {
+        text = value
+        textSize = 13f
+        setTextColor(AMBER_TEXT)
+        background = roundedBg(AMBER_BG, 14, 1, AMBER_BORDER)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) }
+    }
 
     /**
-     * Professional date control: Date pill + DD MM YYYY black boxes (UI-sheet look).
-     * Tapping the boxes opens a calendar DatePickerDialog; ◀ ▶ step one day.
-     * Only real calendar dates can be selected.
+     * Date selector card: formatted date + small DD/MM/YYYY boxes (signature
+     * element, refined), tap opens calendar picker, ◀ ▶ step one day.
+     * Everything stays inside the card width.
      */
-    private fun dateRow(initial: LocalDate, onChange: (LocalDate) -> Unit): LinearLayout {
+    private fun dateCard(initial: LocalDate, onChange: (LocalDate) -> Unit): LinearLayout {
         var current = initial
-        val r = row()
-        r.addView(pill("Date"))
+        val card = card()
+        val top = row()
+        top.addView(
+            text("📅  Date", 15f, INK, bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val stateChip = chip("", SOFT_TEAL, TEAL_DARK)
+        top.addView(stateChip)
+        card.addView(top)
 
-        fun box(widthDp: Int): TextView = TextView(this).apply {
-            textSize = 17f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.BLACK)
+        val formatted = text("", 18f, INK, bold = true).apply {
             gravity = Gravity.CENTER
-            background = roundedBg(Color.WHITE, 0, 4)
-            layoutParams = LinearLayout.LayoutParams(dp(widthDp), dp(48)).apply {
-                leftMargin = -dp(4)
-            }
-            setPadding(0, 0, 0, 0)
+            setPadding(0, dp(12), 0, dp(10))
             isClickable = true
             isFocusable = true
         }
-        val dd = box(46)
-        val mm = box(46)
-        val yyyy = box(70)
+        card.addView(formatted)
+
+        val controls = row()
+        controls.gravity = Gravity.CENTER
+        fun box(widthDp: Int): TextView = TextView(this).apply {
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(INK)
+            gravity = Gravity.CENTER
+            background = roundedBg(Color.WHITE, 8, 2, Color.BLACK)
+            layoutParams = LinearLayout.LayoutParams(dp(widthDp), dp(40))
+            includeFontPadding = false
+            isClickable = true
+            isFocusable = true
+        }
+        val dd = box(42)
+        val mm = box(42)
+        val yyyy = box(62)
         fun paint() {
             dd.text = "%02d".format(current.dayOfMonth)
             mm.text = "%02d".format(current.monthValue)
             yyyy.text = current.year.toString()
+            formatted.text = current.format(
+                DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)
+            )
+            val today = todayDhaka()
+            stateChip.text = when {
+                current.isEqual(today) -> "Today"
+                current.isBefore(today) -> "Past day"
+                else -> "Future day"
+            }
+            stateChip.background = roundedBg(
+                if (current.isBefore(today)) AMBER_BG else SOFT_TEAL, 999
+            )
+            stateChip.setTextColor(
+                if (current.isBefore(today)) AMBER_TEXT else TEAL_DARK
+            )
         }
         fun select(date: LocalDate) {
             if (date != current) {
@@ -344,32 +456,43 @@ class MainActivity : Activity() {
                 current.year, current.monthValue - 1, current.dayOfMonth
             ).show()
         }
+        formatted.setOnClickListener { openPicker() }
         dd.setOnClickListener { openPicker() }
         mm.setOnClickListener { openPicker() }
         yyyy.setOnClickListener { openPicker() }
 
-        fun arrow(text: String, delta: Long): Button = Button(this).apply {
-            this.text = text
-            textSize = 16f
+        fun arrow(value: String, delta: Long): Button = Button(this).apply {
+            text = value
+            textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(BLUE)
             isAllCaps = false
-            background = roundedBg(Color.WHITE, 0, 4)
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(48))
+            minWidth = 0
+            minHeight = 0
+            stateListAnimator = null
+            background = roundedBg(SOFT_PURPLE, 12)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
             setPadding(0, 0, 0, 0)
             setOnClickListener { select(current.plusDays(delta)) }
         }
-
         val boxes = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(8), 0, dp(4), 0)
+            gravity = Gravity.CENTER
+            setPadding(dp(8), 0, dp(8), 0)
         }
-        boxes.addView(dd); boxes.addView(mm); boxes.addView(yyyy)
-        r.addView(arrow("◀", -1))
-        r.addView(boxes)
-        r.addView(arrow("▶", 1))
+        boxes.addView(dd)
+        boxes.addView(mm.apply {
+            (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(6)
+        })
+        boxes.addView(yyyy.apply {
+            (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(6)
+        })
+        controls.addView(arrow("◀", -1))
+        controls.addView(boxes)
+        controls.addView(arrow("▶", 1))
+        card.addView(controls)
         paint()
-        return r
+        return card
     }
 
     private fun money(v: Double): String =
@@ -384,59 +507,77 @@ class MainActivity : Activity() {
     private fun showAuth() {
         nav.visibility = View.GONE
         content.removeAllViews()
-        content.addView(header("Mess Meal"))
+        content.addView(
+            header("Mess Meal", "Meal management for our 9-person hostel mess")
+        )
 
+        val form = card(20)
         var tab = "login"
-        val tabRow = row()
+        val segmented = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = roundedBg(Color.parseColor("#EEF1F7"), 14)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(18) }
+        }
         val loginTab = Button(this)
         val registerTab = Button(this)
         val nameField = field("Your name")
-        val pinField = field("Your PIN (4–8 digits)", password = true)
+        val pinField = field("4–8 digit PIN", password = true)
         val pin2Field = field("Type PIN again", password = true)
-        val pin2Label = label("Confirm PIN")
-        val memberCount = note("")
-        val submit = bigButton("Log in", PURPLE, MINT, outline = false)
+        val pin2Label = text("Confirm PIN", 14f, INK, bold = true)
+        val memberCount = caption("")
+        val submit = primaryButton("Log in")
 
         fun styleTabs() {
-            for ((btn, key, text) in listOf(
+            for ((btn, key, value) in listOf(
                 Triple(loginTab, "login", "Log in"),
                 Triple(registerTab, "register", "Register")
             )) {
-                btn.text = text
-                btn.textSize = 19f
+                btn.text = value
+                btn.textSize = 15f
                 btn.typeface = Typeface.DEFAULT_BOLD
                 btn.isAllCaps = false
-                btn.setTextColor(if (tab == key) Color.parseColor("#06382A") else BLUE)
-                btn.background = roundedBg(if (tab == key) TEAL else Color.WHITE, 999, 4)
+                btn.minWidth = 0
+                btn.minHeight = 0
+                btn.stateListAnimator = null
+                val selected = tab == key
+                btn.setTextColor(if (selected) TEAL_DARK else MUTED)
+                btn.background = roundedBg(
+                    if (selected) SOFT_TEAL else Color.TRANSPARENT, 11
+                )
                 btn.layoutParams =
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                        .apply { leftMargin = dp(4); rightMargin = dp(4) }
+                    LinearLayout.LayoutParams(0, dp(44), 1f)
             }
             val registering = tab == "register"
             pin2Label.visibility = if (registering) View.VISIBLE else View.GONE
             pin2Field.visibility = if (registering) View.VISIBLE else View.GONE
-            submit.text = if (registering) "Register" else "Log in"
+            submit.text = if (registering) "Create account" else "Log in"
         }
         loginTab.setOnClickListener { tab = "login"; styleTabs() }
         registerTab.setOnClickListener { tab = "register"; styleTabs() }
-        tabRow.addView(loginTab)
-        tabRow.addView(registerTab)
-        content.addView(tabRow)
+        segmented.addView(loginTab)
+        segmented.addView(registerTab)
+        form.addView(segmented)
 
-        content.addView(label("Name"))
-        content.addView(nameField)
-        content.addView(label("PIN"))
-        content.addView(pinField)
-        content.addView(pin2Label)
-        content.addView(pin2Field)
-        content.addView(submit)
-        content.addView(memberCount)
+        form.addView(text("Name", 14f, INK, bold = true))
+        form.addView(nameField)
+        form.addView(text("PIN", 14f, INK, bold = true))
+        form.addView(pinField)
+        form.addView(pin2Label)
+        form.addView(pin2Field)
+        form.addView(submit)
+        memberCount.setPadding(0, dp(12), 0, 0)
+        memberCount.gravity = Gravity.CENTER
+        form.addView(memberCount)
+        content.addView(form)
         content.addView(
-            note(
-                "For the 9 members of this mess. Register once with your name and a PIN, " +
-                    "then log in with the same name and PIN on any phone. " +
-                    "Same account works in the web version too."
-            )
+            caption(
+                "Register once with your name and a PIN, then log in with the " +
+                    "same name and PIN on any phone. The same account works " +
+                    "in the web version too."
+            ).apply { setPadding(dp(4), 0, dp(4), 0) }
         )
         styleTabs()
 
@@ -519,44 +660,139 @@ class MainActivity : Activity() {
 
     // ---------------- My Sheet ----------------
 
-    private fun showMySheet() {
-        content.removeAllViews()
-        content.addView(header("My Sheet"))
-
-        val who = row()
-        who.addView(
-            label("👤 ${memberName ?: ""}", 18f),
+    private fun profileCard(): LinearLayout {
+        val card = card()
+        val r = row()
+        val initial = (memberName?.trim()?.firstOrNull()?.uppercase() ?: "M")
+        r.addView(TextView(this).apply {
+            text = initial
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = roundedBg(PURPLE, 999)
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+        })
+        val names = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, dp(8), 0)
+        }
+        names.addView(text(memberName ?: "", 17f, INK, bold = true))
+        names.addView(caption("Mess member"))
+        r.addView(
+            names,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
-        who.addView(Button(this).apply {
+        r.addView(Button(this).apply {
             text = "Log out"
-            textSize = 16f
+            textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(PURPLE)
             isAllCaps = false
+            minWidth = 0
+            minHeight = 0
+            stateListAnimator = null
             background = null
+            setPadding(dp(8), dp(8), dp(4), dp(8))
             setOnClickListener { logout() }
         })
-        content.addView(who)
-        content.addView(updateRow())
+        card.addView(r)
+        return card
+    }
 
-        content.addView(dateRow(myDate) { date ->
+    /** Refined signature square checkbox. */
+    private fun checkBox(locked: Boolean): TextView = TextView(this).apply {
+        textSize = 24f
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+        paintCheck(this, checked = false, locked = locked)
+    }
+
+    private fun paintCheck(box: TextView, checked: Boolean, locked: Boolean) {
+        when {
+            locked -> {
+                box.text = if (checked) "✓" else "🔒"
+                box.textSize = if (checked) 22f else 15f
+                box.setTextColor(Color.parseColor("#8A93A6"))
+                box.background = roundedBg(
+                    Color.parseColor("#EEF1F7"), 10, 2, Color.parseColor("#C3CAD9")
+                )
+            }
+            checked -> {
+                box.text = "✓"
+                box.textSize = 24f
+                box.setTextColor(Color.WHITE)
+                box.background = roundedBg(TEAL, 10, 3, Color.BLACK)
+            }
+            else -> {
+                box.text = ""
+                box.background = roundedBg(Color.WHITE, 10, 3, Color.BLACK)
+            }
+        }
+    }
+
+    private fun mealCard(
+        emoji: String, name: String, subtitle: String, locked: Boolean,
+        onTap: () -> Unit
+    ): Pair<LinearLayout, TextView> {
+        val card = card()
+        (card.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(10)
+        card.isClickable = true
+        card.isFocusable = true
+        val r = row()
+        r.addView(TextView(this).apply {
+            text = emoji
+            textSize = 20f
+            gravity = Gravity.CENTER
+            background = roundedBg(SOFT_PURPLE, 999)
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+        })
+        val labels = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, dp(8), 0)
+        }
+        labels.addView(text(name, 17f, INK, bold = true))
+        labels.addView(caption(subtitle))
+        r.addView(
+            labels,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val box = checkBox(locked)
+        r.addView(box)
+        card.addView(r)
+        card.setOnClickListener { onTap() }
+        box.setOnClickListener { onTap() }
+        return card to box
+    }
+
+    private fun showMySheet() {
+        content.removeAllViews()
+        content.addView(header("My Sheet", "Your daily meals and bazar"))
+        content.addView(profileCard())
+        content.addView(updateCard())
+        content.addView(dateCard(myDate) { date ->
             myDate = date
             showMySheet()
         })
 
         // Meal lock: past days are read-only (already saved in the table).
         val mealLocked = myDate.isBefore(todayDhaka())
+        mealLockedNow = mealLocked
         // Bazar lock: past months are read-only; running/future months open.
-        val bazarLocked = YearMonth.from(myDate)
-            .isBefore(YearMonth.now(DHAKA))
+        val bazarLocked = YearMonth.from(myDate).isBefore(YearMonth.now(DHAKA))
 
+        content.addView(sectionLabel("MEALS"))
         val boxes = HashMap<String, TextView>()
-        for ((key, text) in listOf(
-            "morning" to "Morning", "lunch" to "Lunch", "dinner" to "Dinner"
+        for ((key, emoji, name, subtitle) in listOf(
+            listOf("morning", "🌅", "Morning", "0.5 meal"),
+            listOf("lunch", "🍛", "Lunch", "1 meal"),
+            listOf("dinner", "🌙", "Dinner", "1 meal")
         )) {
-            val box = squareBox("", CHECK_GREEN, locked = mealLocked)
-            box.setOnClickListener {
+            val (cardView, box) = mealCard(emoji, name, subtitle, mealLocked) {
                 if (mealLocked) {
                     toast("🔒 Previous day locked — meals can be changed for today and future days only.")
                 } else {
@@ -564,28 +800,31 @@ class MainActivity : Activity() {
                 }
             }
             boxes[key] = box
-            content.addView(spacerRow(label(text), box))
+            content.addView(cardView)
         }
-        content.addView(
-            note(
-                if (mealLocked) {
-                    "🔒 Previous day locked. This day is already saved — " +
-                        "meals can be checked or unchecked for today and future days only."
-                } else {
-                    "Tap a box to checkmark your meal. It saves automatically with the date. " +
-                        "Morning counts as 0.5 meal, Lunch and Dinner as 1 each."
-                }
-            )
-        )
-
-        val bazarBtn = if (bazarLocked) {
-            bigButton(
-                "submit bazar list 🔒",
-                Color.parseColor("#E8E8E8"), Color.parseColor("#8A8A8A")
+        if (mealLocked) {
+            content.addView(
+                infoBanner(
+                    "🔒 Previous day locked. This day is already saved — meals " +
+                        "can be checked or unchecked for today and future days only."
+                )
             )
         } else {
-            bigButton("submit bazar list", Color.WHITE, Color.BLACK)
+            content.addView(
+                caption("Tap a meal card to check or uncheck. It saves automatically.")
+                    .apply { setPadding(dp(2), 0, dp(2), dp(12)) }
+            )
         }
+
+        val bazarBtn = if (bazarLocked) {
+            primaryButton(
+                "🧺  Submit bazar list 🔒",
+                Color.parseColor("#E8EBF2"), Color.parseColor("#8A93A6")
+            )
+        } else {
+            primaryButton("🧺  Submit bazar list", TEAL, Color.WHITE)
+        }
+        (bazarBtn.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(12)
         bazarBtn.setOnClickListener {
             if (bazarLocked) {
                 toast("🔒 Previous month locked — bazar can be submitted for the running month and future months only.")
@@ -596,14 +835,14 @@ class MainActivity : Activity() {
         content.addView(bazarBtn)
         if (bazarLocked) {
             content.addView(
-                note(
+                infoBanner(
                     "🔒 Previous month locked. Bazar submission is open for " +
                         "the running month and future months."
                 )
             )
         }
 
-        val bazarTitle = label("", 21f)
+        val bazarTitle = sectionLabel("")
         val bazarList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(bazarTitle)
         content.addView(bazarList)
@@ -638,36 +877,53 @@ class MainActivity : Activity() {
                     val item = items.getJSONObject(j)
                     "${item.optString("name")} ${money(item.optDouble("price", 0.0))}"
                 }
+                val entryCard = card()
+                (entryCard.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(10)
                 val entryRow = row()
+                val texts = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                }
+                texts.addView(text(names, 15f, INK))
+                texts.addView(
+                    text(money(entryTotal), 16f, TEAL_DARK, bold = true)
+                        .apply { setPadding(0, dp(4), 0, 0) }
+                )
                 entryRow.addView(
-                    note("$names  =  ${money(entryTotal)}"),
+                    texts,
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 )
                 val entryId = entry.optString("id")
                 if (bazarLocked) {
-                    entryRow.addView(label("🔒", 15f))
+                    entryRow.addView(text("🔒", 15f, MUTED))
                 } else {
                     entryRow.addView(Button(this).apply {
                         text = "Delete"
-                        textSize = 15f
+                        textSize = 14f
                         typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(Color.parseColor("#C0392B"))
+                        setTextColor(RED)
                         isAllCaps = false
+                        minWidth = 0
+                        minHeight = 0
+                        stateListAnimator = null
                         background = null
+                        setPadding(dp(10), dp(8), dp(2), dp(8))
                         setOnClickListener { deleteBazar(entryId) }
                     })
                 }
-                bazarList.addView(entryRow)
+                entryCard.addView(entryRow)
+                bazarList.addView(entryCard)
             }
             bazarTitle.text =
-                if (bazarRows.length() > 0) "My Bazar - ${money(total)}" else ""
+                if (bazarRows.length() > 0) "MY BAZAR THIS DAY — ${money(total)}" else ""
+            bazarTitle.visibility =
+                if (bazarRows.length() > 0) View.VISIBLE else View.GONE
         })
     }
 
     private fun paintMealBoxes(boxes: Map<String, TextView>) {
-        boxes["morning"]?.text = if (myMorning) "✓" else ""
-        boxes["lunch"]?.text = if (myLunch) "✓" else ""
-        boxes["dinner"]?.text = if (myDinner) "✓" else ""
+        boxes["morning"]?.let { paintCheck(it, myMorning, mealLockedNow) }
+        boxes["lunch"]?.let { paintCheck(it, myLunch, mealLockedNow) }
+        boxes["dinner"]?.let { paintCheck(it, myDinner, mealLockedNow) }
     }
 
     private fun toggleMeal(key: String, boxes: Map<String, TextView>) {
@@ -734,7 +990,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /** Bottom-sheet-style bazar dialog: item rows, live total, submit. */
+    /** Bottom-sheet-style bazar dialog: item cards, live total, submit. */
     private fun openBazarSheet() {
         if (YearMonth.from(myDate).isBefore(YearMonth.now(DHAKA))) {
             toast("🔒 Previous month locked — bazar can be submitted for the running month and future months only.")
@@ -742,44 +998,75 @@ class MainActivity : Activity() {
         }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(10))
+            background = roundedBg(Color.WHITE, 24)
+            setPadding(dp(20), dp(20), dp(20), dp(16))
         }
-        container.addView(header("Bazar List"))
+        container.addView(text("🧺 Bazar List", 20f, INK, bold = true))
+        container.addView(
+            caption(
+                myDate.format(
+                    DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)
+                ) + " — items you bought for the mess"
+            ).apply { setPadding(0, dp(4), 0, dp(14)) }
+        )
         val rowsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         container.addView(rowsBox)
-        val totalLabel = label("Total cost - ${money(0.0)}")
-        val itemFields = ArrayList<Pair<EditText, EditText>>()
 
+        val totalCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedBg(SOFT_TEAL, 14)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4); bottomMargin = dp(14) }
+        }
+        totalCard.addView(
+            text("Total cost", 15f, TEAL_DARK, bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val totalValue = text(money(0.0), 20f, TEAL_DARK, bold = true)
+        totalCard.addView(totalValue)
+
+        val itemFields = ArrayList<Pair<EditText, EditText>>()
         fun recalc() {
             var total = 0.0
             for ((_, price) in itemFields) {
                 total += price.text.toString().toDoubleOrNull() ?: 0.0
             }
-            totalLabel.text = "Total cost - ${money(total)}"
+            totalValue.text = money(total)
+        }
+
+        fun itemField(hint: String, numeric: Boolean): EditText = EditText(this).apply {
+            this.hint = hint
+            textSize = 15f
+            setTextColor(INK)
+            setHintTextColor(Color.parseColor("#9AA4B8"))
+            background = roundedBg(
+                Color.parseColor("#FBFCFF"), 10, 1, Color.parseColor("#CBD5E1")
+            )
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            inputType = if (numeric) {
+                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            } else {
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            }
         }
 
         fun addItemRow() {
-            val r = row()
-            val name = EditText(this).apply {
-                hint = "Item name"
-                textSize = 17f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.BLACK)
-                background = roundedBg(Color.WHITE, 0, 4)
+            val itemCard = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = roundedBg(Color.WHITE, 14, 1)
+                elevation = dp(1).toFloat()
                 setPadding(dp(10), dp(10), dp(10), dp(10))
-                inputType = InputType.TYPE_CLASS_TEXT or
-                    InputType.TYPE_TEXT_FLAG_CAP_WORDS
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10) }
             }
-            val price = EditText(this).apply {
-                hint = "Price"
-                textSize = 17f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.BLACK)
-                background = roundedBg(Color.WHITE, 0, 4)
-                setPadding(dp(10), dp(10), dp(10), dp(10))
-                inputType = InputType.TYPE_CLASS_NUMBER or
-                    InputType.TYPE_NUMBER_FLAG_DECIMAL
-            }
+            val name = itemField("Item name", numeric = false)
+            val price = itemField("Price", numeric = true)
             val pair = name to price
             itemFields.add(pair)
             price.addTextChangedListener(object : TextWatcher {
@@ -787,105 +1074,134 @@ class MainActivity : Activity() {
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun afterTextChanged(s: Editable?) = recalc()
             })
-            r.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f)
-                .apply { rightMargin = dp(8) })
-            r.addView(price, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { rightMargin = dp(8) })
-            r.addView(Button(this).apply {
+            itemCard.addView(
+                name,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f)
+                    .apply { rightMargin = dp(8) }
+            )
+            itemCard.addView(
+                price,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { rightMargin = dp(4) }
+            )
+            itemCard.addView(Button(this).apply {
                 text = "✕"
-                textSize = 17f
+                textSize = 15f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor("#C0392B"))
-                background = roundedBg(Color.WHITE, 0, 4)
-                layoutParams = LinearLayout.LayoutParams(dp(48), dp(52))
+                setTextColor(RED)
+                isAllCaps = false
+                minWidth = 0
+                minHeight = 0
+                stateListAnimator = null
+                background = roundedBg(SOFT_RED, 10)
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(44))
+                setPadding(0, 0, 0, 0)
                 setOnClickListener {
-                    rowsBox.removeView(r)
+                    rowsBox.removeView(itemCard)
                     itemFields.remove(pair)
                     recalc()
                 }
             })
-            rowsBox.addView(r)
+            rowsBox.addView(itemCard)
         }
         addItemRow()
         addItemRow()
         addItemRow()
 
-        container.addView(bigButton("+ Add item", Color.WHITE, Color.BLACK).apply {
+        container.addView(outlineButton("+ Add item").apply {
+            (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(12)
             setOnClickListener { addItemRow() }
         })
-        container.addView(totalLabel)
+        container.addView(totalCard)
 
         val scroll = ScrollView(this)
         scroll.addView(container)
-
-        val dialog = AlertDialog.Builder(this)
-            .setView(scroll)
-            .setPositiveButton("Submit", null)
-            .setNegativeButton("Cancel", null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val items = JSONArray()
-                var total = 0.0
-                for ((name, price) in itemFields) {
-                    val n = name.text.toString().trim()
-                    val p = price.text.toString().toDoubleOrNull() ?: 0.0
-                    if (n.isNotEmpty() && p > 0) {
-                        items.put(JSONObject().put("name", n).put("price", p))
-                        total += p
-                    }
+        val dialog = AlertDialog.Builder(this).setView(scroll).create()
+        val submit = primaryButton("Submit bazar", TEAL, Color.WHITE)
+        val cancel = outlineButton("Cancel", MUTED).apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(10)
+            setOnClickListener { dialog.dismiss() }
+        }
+        container.addView(submit)
+        container.addView(cancel)
+        submit.setOnClickListener {
+            val items = JSONArray()
+            var total = 0.0
+            for ((name, price) in itemFields) {
+                val n = name.text.toString().trim()
+                val p = price.text.toString().toDoubleOrNull() ?: 0.0
+                if (n.isNotEmpty() && p > 0) {
+                    items.put(JSONObject().put("name", n).put("price", p))
+                    total += p
                 }
-                if (items.length() == 0) {
-                    toast("Add at least one item with a price.")
-                    return@setOnClickListener
-                }
-                dialog.dismiss()
-                async("Submitting bazar…", work = {
-                    Supabase.rpc(
-                        "add_bazar",
-                        JSONObject()
-                            .put("p_member_id", memberId)
-                            .put("p_pin_hash", pinHash)
-                            .put("p_bazar_date", myDate.toString())
-                            .put("p_items", items)
-                            .put("p_total", total)
-                    )
-                }, done = {
-                    toast("Bazar submitted ✓ Total ${money(total)}")
-                    showMySheet()
-                }, fail = { msg ->
-                    if (msg.contains("LOCKED_PAST_MONTH")) {
-                        toast("🔒 Previous month locked — bazar can be submitted for the running month and future months only.")
-                        showMySheet()
-                    } else {
-                        toast(msg)
-                    }
-                })
             }
+            if (items.length() == 0) {
+                toast("Add at least one item with a price.")
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            async("Submitting bazar…", work = {
+                Supabase.rpc(
+                    "add_bazar",
+                    JSONObject()
+                        .put("p_member_id", memberId)
+                        .put("p_pin_hash", pinHash)
+                        .put("p_bazar_date", myDate.toString())
+                        .put("p_items", items)
+                        .put("p_total", total)
+                )
+            }, done = {
+                toast("Bazar submitted ✓ Total ${money(total)}")
+                showMySheet()
+            }, fail = { msg ->
+                if (msg.contains("LOCKED_PAST_MONTH")) {
+                    toast("🔒 Previous month locked — bazar can be submitted for the running month and future months only.")
+                    showMySheet()
+                } else {
+                    toast(msg)
+                }
+            })
         }
         dialog.show()
+        dialog.window?.setBackgroundDrawable(
+            roundedBg(Color.TRANSPARENT, 24)
+        )
     }
 
     // ---------------- In-app update check (GitHub Releases) ----------------
 
-    /** Version label + "Check for update" button, in UI-sheet style. */
-    private fun updateRow(): LinearLayout {
+    /** Compact settings card: version left, Check for update right. */
+    private fun updateCard(): LinearLayout {
+        val card = card()
         val r = row()
+        val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        labels.addView(caption("Version"))
+        labels.addView(
+            text(APP_VERSION, 16f, INK, bold = true)
+                .apply { setPadding(0, dp(2), 0, 0) }
+        )
         r.addView(
-            label("Version $APP_VERSION", 16f),
+            labels,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
         r.addView(Button(this).apply {
             text = "Check for update"
-            textSize = 16f
+            textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#06382A"))
+            setTextColor(Color.WHITE)
             isAllCaps = false
-            background = roundedBg(TEAL, 999, 4)
-            setPadding(dp(18), dp(8), dp(18), dp(8))
+            minWidth = 0
+            minHeight = 0
+            stateListAnimator = null
+            background = roundedBg(TEAL, 999)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)
+            )
+            setPadding(dp(16), 0, dp(16), 0)
             setOnClickListener { checkForUpdate() }
         })
-        return r
+        card.addView(r)
+        return card
     }
 
     /** Compare dotted versions; returns >0 if a is newer than b. */
@@ -977,28 +1293,74 @@ class MainActivity : Activity() {
 
     // ---------------- Dashboard ----------------
 
+    private fun statCard(
+        emoji: String, name: String, accent: Int
+    ): Pair<LinearLayout, TextView> {
+        val card = card()
+        (card.layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
+        card.gravity = Gravity.CENTER_HORIZONTAL
+        card.addView(text(emoji, 20f, INK).apply { gravity = Gravity.CENTER })
+        val count = text("0", 28f, accent, bold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(2))
+        }
+        card.addView(count)
+        card.addView(caption(name).apply { gravity = Gravity.CENTER })
+        card.addView(caption("of $MAX_MEMBERS").apply { gravity = Gravity.CENTER })
+        return card to count
+    }
+
     private fun showDashboard() {
         content.removeAllViews()
-        content.addView(header("Dashboard"))
-        content.addView(dateRow(dashDate) { date ->
+        content.addView(header("Dashboard", "All 9 members, one day at a glance"))
+        content.addView(dateCard(dashDate) { date ->
             dashDate = date
             showDashboard()
         })
-        val totalRow = row()
-        totalRow.addView(pill("Total", outline = true))
-        content.addView(totalRow)
 
-        val boxes = HashMap<String, TextView>()
-        for ((key, text) in listOf(
-            "morning" to "Morning", "lunch" to "Lunch", "dinner" to "Dinner"
-        )) {
-            val box = squareBox("0", Color.BLACK, 24f)
-            boxes[key] = box
-            content.addView(spacerRow(label(text), box))
+        content.addView(sectionLabel("TOTAL MEALS"))
+        val stats = row()
+        stats.gravity = Gravity.TOP
+        val counts = HashMap<String, TextView>()
+        val specs = listOf(
+            Triple("morning", "🌅", "Morning"),
+            Triple("lunch", "🍛", "Lunch"),
+            Triple("dinner", "🌙", "Dinner")
+        )
+        for ((index, spec) in specs.withIndex()) {
+            val (cardView, count) = statCard(
+                spec.second, spec.third, if (index == 1) TEAL_DARK else PURPLE
+            )
+            counts[spec.first] = count
+            val params = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            if (index > 0) params.leftMargin = dp(10)
+            stats.addView(cardView, params)
         }
-        val bazarLine = label("Total Bazar - ${money(0.0)}")
-        content.addView(bazarLine)
-        content.addView(note("Totals of all 9 members for the selected date."))
+        stats.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) }
+        content.addView(stats)
+
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = gradientBg(TEAL, Color.parseColor("#1E8A68"), 20)
+            elevation = dp(3).toFloat()
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        hero.addView(text("🧺  Total Bazar", 14f, Color.parseColor("#CFF3E6"), bold = true))
+        val bazarValue = text(money(0.0), 30f, Color.WHITE, bold = true)
+            .apply { setPadding(0, dp(6), 0, dp(2)) }
+        hero.addView(bazarValue)
+        hero.addView(
+            text(
+                "Submitted by all members on this date",
+                13f, Color.parseColor("#CFF3E6")
+            )
+        )
+        content.addView(hero)
 
         val dateStr = dashDate.toString()
         var morning = 0; var lunch = 0; var dinner = 0; var bazarTotal = 0.0
@@ -1015,10 +1377,10 @@ class MainActivity : Activity() {
                 bazarTotal += bazar.getJSONObject(i).optDouble("total", 0.0)
             }
         }, done = {
-            boxes["morning"]?.text = morning.toString()
-            boxes["lunch"]?.text = lunch.toString()
-            boxes["dinner"]?.text = dinner.toString()
-            bazarLine.text = "Total Bazar - ${money(bazarTotal)}"
+            counts["morning"]?.text = morning.toString()
+            counts["lunch"]?.text = lunch.toString()
+            counts["dinner"]?.text = dinner.toString()
+            bazarValue.text = money(bazarTotal)
         })
     }
 
@@ -1064,83 +1426,98 @@ class MainActivity : Activity() {
         return MonthData(members, mealsBy, bazarBy, totalMeals, totalBazar, rate)
     }
 
-    /** Monthly pill + ◀ Month Year ▶ picker. */
-    private fun monthRow(month: YearMonth, onChange: (YearMonth) -> Unit): LinearLayout {
+    /** Month picker card: Monthly chip + ◀ Month Year ▶. */
+    private fun monthCard(month: YearMonth, onChange: (YearMonth) -> Unit): LinearLayout {
+        val card = card()
         val r = row()
-        r.addView(pill("Monthly", outline = true))
+        r.addView(chip("Monthly", TEAL, Color.WHITE))
         val picker = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), 0, 0, 0)
         }
-        fun arrow(text: String, delta: Long): Button = Button(this).apply {
-            this.text = text
-            textSize = 18f
+        fun arrow(value: String, delta: Long): Button = Button(this).apply {
+            text = value
+            textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(BLUE)
-            background = roundedBg(Color.WHITE, 0, 4)
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            isAllCaps = false
+            minWidth = 0
+            minHeight = 0
+            stateListAnimator = null
+            background = roundedBg(SOFT_PURPLE, 12)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            setPadding(0, 0, 0, 0)
             setOnClickListener { onChange(month.plusMonths(delta)) }
         }
         picker.addView(arrow("◀", -1))
-        picker.addView(TextView(this).apply {
-            text = month.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH))
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.BLACK)
+        picker.addView(text(
+            month.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)),
+            16f, INK, bold = true
+        ).apply {
             gravity = Gravity.CENTER
             setPadding(dp(10), 0, dp(10), 0)
+            minWidth = dp(96)
         })
         picker.addView(arrow("▶", 1))
+        r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         r.addView(picker)
-        return r
+        card.addView(r)
+        return card
     }
 
-    private fun cell(text: String, bold: Boolean = false, purple: Boolean = false): TextView =
-        TextView(this).apply {
-            this.text = text
-            textSize = if (purple) 16f else 17f
-            typeface = if (bold || purple) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            setTextColor(if (purple) PURPLE else BLUE)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-        }
+    private fun cell(
+        value: String, bold: Boolean = false, header: Boolean = false,
+        alignEnd: Boolean = false, zebra: Boolean = false
+    ): TextView = TextView(this).apply {
+        text = value
+        textSize = 14f
+        typeface = if (bold || header) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        setTextColor(
+            when {
+                header -> PURPLE
+                bold -> INK
+                else -> Color.parseColor("#33415C")
+            }
+        )
+        gravity = if (alignEnd) Gravity.END else Gravity.START
+        setPadding(dp(10), dp(9), dp(10), dp(9))
+        includeFontPadding = false
+        if (header) setBackgroundColor(SOFT_PURPLE)
+        else if (zebra) setBackgroundColor(Color.parseColor("#F8F9FD"))
+    }
 
-    private fun tableBox(table: TableLayout): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = roundedBg(Color.WHITE, 22, 4)
-        setPadding(dp(8), dp(8), dp(8), dp(8))
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(12); bottomMargin = dp(12) }
-        addView(table)
+    private fun tableCard(table: TableLayout, scrollable: Boolean = false): LinearLayout {
+        val card = card(8)
+        if (scrollable) {
+            val scroll = HorizontalScrollView(this)
+            scroll.isHorizontalScrollBarEnabled = false
+            scroll.addView(table)
+            card.addView(scroll)
+        } else {
+            table.isStretchAllColumns = true
+            card.addView(table)
+        }
+        return card
     }
 
     // ---------------- Full Sheet ----------------
 
     private fun showFullSheet() {
         content.removeAllViews()
-        content.addView(header("Full Sheet"))
-        content.addView(monthRow(fullMonth) { month ->
+        content.addView(header("Full Sheet", "Monthly meals and the full report"))
+        content.addView(monthCard(fullMonth) { month ->
             fullMonth = month
             showFullSheet()
         })
 
+        content.addView(sectionLabel("MEALS BY MEMBER"))
         val mainTable = TableLayout(this)
+        content.addView(tableCard(mainTable))
+        content.addView(sectionLabel("MONTHLY REPORT"))
         val reportTable = TableLayout(this)
-        content.addView(tableBox(mainTable))
-        content.addView(label("Monthly Report"))
-        val reportScroll = HorizontalScrollView(this)
-        reportScroll.addView(reportTable)
-        content.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg(Color.WHITE, 22, 4)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12); bottomMargin = dp(12) }
-            addView(reportScroll)
-        })
-        val reportNote = note("")
+        content.addView(tableCard(reportTable, scrollable = true))
+        val reportNote = caption("")
+        reportNote.setPadding(dp(2), 0, dp(2), 0)
         content.addView(reportNote)
 
         var data: MonthData? = null
@@ -1151,22 +1528,30 @@ class MainActivity : Activity() {
             // Main table: 9 rows x 2 columns, left-aligned (per UI sheet).
             mainTable.removeAllViews()
             mainTable.addView(TableRow(this).apply {
-                addView(cell("Name", purple = true))
-                addView(cell("Meal", purple = true))
+                addView(cell("Name", header = true))
+                addView(cell("Meal", header = true, alignEnd = true))
             })
             for (i in 0 until MAX_MEMBERS) {
                 val member = d.members.getOrNull(i)
+                val zebra = i % 2 == 1
                 mainTable.addView(TableRow(this).apply {
-                    addView(cell(member?.name ?: "—", bold = true))
+                    addView(cell(member?.name ?: "—", bold = true, zebra = zebra))
                     addView(
                         cell(
                             if (member != null)
                                 mealFmt(d.mealsByMember[member.id] ?: 0.0)
-                            else "—"
+                            else "—",
+                            alignEnd = true, zebra = zebra
                         )
                     )
                 })
             }
+            mainTable.addView(TableRow(this).apply {
+                addView(cell("মোট (Total)", bold = true, header = true))
+                addView(
+                    cell(mealFmt(d.totalMeals), bold = true, header = true, alignEnd = true)
+                )
+            })
 
             // Monthly report following No.xlsx (Bangla, 7 columns).
             reportTable.removeAllViews()
@@ -1175,29 +1560,43 @@ class MainActivity : Activity() {
                 "অতিরিক্ত সহ খাবার খরচ", "মেস থেকে পাবে", "মেসকে দিবে"
             )
             reportTable.addView(TableRow(this).apply {
-                headers.forEach { addView(cell(it, purple = true)) }
+                headers.forEachIndexed { index, h ->
+                    addView(cell(h, header = true, alignEnd = index > 0))
+                }
             })
-            for (member in d.members) {
+            for ((index, member) in d.members.withIndex()) {
                 val meals = d.mealsByMember[member.id] ?: 0.0
                 val bazar = d.bazarByMember[member.id] ?: 0.0
                 val food = meals * d.mealRate
                 val foodExtra = food + EXTRA_SHARE
                 val balance = bazar - foodExtra
+                val zebra = index % 2 == 1
                 reportTable.addView(TableRow(this).apply {
-                    addView(cell(member.name, bold = true))
-                    addView(cell(mealFmt(meals)))
-                    addView(cell(money(bazar)))
-                    addView(cell(money(food)))
-                    addView(cell(money(foodExtra)))
-                    addView(cell(if (balance > 0) money(balance) else ""))
-                    addView(cell(if (balance < 0) money(-balance) else ""))
+                    addView(cell(member.name, bold = true, zebra = zebra))
+                    addView(cell(mealFmt(meals), alignEnd = true, zebra = zebra))
+                    addView(cell(money(bazar), alignEnd = true, zebra = zebra))
+                    addView(cell(money(food), alignEnd = true, zebra = zebra))
+                    addView(cell(money(foodExtra), alignEnd = true, zebra = zebra))
+                    addView(
+                        cell(
+                            if (balance > 0) money(balance) else "",
+                            alignEnd = true, zebra = zebra
+                        )
+                    )
+                    addView(
+                        cell(
+                            if (balance < 0) money(-balance) else "",
+                            alignEnd = true, zebra = zebra
+                        )
+                    )
                 })
             }
             reportTable.addView(TableRow(this).apply {
-                addView(cell("মোট", bold = true))
-                addView(cell(mealFmt(d.totalMeals), bold = true))
-                addView(cell(money(d.totalBazar), bold = true))
-                addView(cell("")); addView(cell("")); addView(cell("")); addView(cell(""))
+                addView(cell("মোট", bold = true, header = true))
+                addView(cell(mealFmt(d.totalMeals), bold = true, header = true, alignEnd = true))
+                addView(cell(money(d.totalBazar), bold = true, header = true, alignEnd = true))
+                addView(cell("", header = true)); addView(cell("", header = true))
+                addView(cell("", header = true)); addView(cell("", header = true))
             })
             reportNote.text =
                 "মিল রেট (meal rate) = ${money(d.mealRate)}  •  " +
@@ -1208,32 +1607,71 @@ class MainActivity : Activity() {
 
     // ---------------- Summary ----------------
 
+    private fun summaryStat(
+        emoji: String, name: String, accent: Int
+    ): Pair<LinearLayout, TextView> {
+        val card = card()
+        (card.layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
+        card.addView(caption("$emoji  $name"))
+        val value = text("0", 24f, accent, bold = true)
+            .apply { setPadding(0, dp(6), 0, 0) }
+        card.addView(value)
+        return card to value
+    }
+
     private fun showSummary() {
         content.removeAllViews()
-        content.addView(header("Summary"))
-        content.addView(monthRow(sumMonth) { month ->
+        content.addView(header("Summary", "Your month, settled clearly"))
+        content.addView(monthCard(sumMonth) { month ->
             sumMonth = month
             showSummary()
         })
 
-        val values = HashMap<String, TextView>()
-        for ((key, text) in listOf(
-            "meal" to "Total meal -",
-            "rate" to "Meal rate -",
-            "bazar" to "Total Bazar",
-            "due" to "My Due",
-            "dueToMe" to "Due to Me"
-        )) {
-            val value = label("0")
-            value.setTextColor(Color.BLACK)
-            values[key] = value
-            val r = spacerRow(label(text), value)
-            r.setPadding(0, dp(14), 0, dp(14))
-            content.addView(r)
+        val grid = row()
+        grid.gravity = Gravity.TOP
+        val (mealCard, mealValue) = summaryStat("🍽", "Total meal", PURPLE)
+        val (rateCard, rateValue) = summaryStat("⚖", "Meal rate", TEAL_DARK)
+        grid.addView(
+            mealCard,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        grid.addView(
+            rateCard,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { leftMargin = dp(10) }
+        )
+        grid.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) }
+        content.addView(grid)
+
+        val (bazarCard, bazarValue) = summaryStat("🧺", "Total Bazar (mine)", INK)
+        (bazarCard.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(12)
+        content.addView(bazarCard)
+
+        // Due hero: red when I owe the mess, green when the mess owes me.
+        val dueHero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(SOFT_PURPLE, 20, 1)
+            elevation = dp(2).toFloat()
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
         }
-        val sumNote = note("")
+        val dueTitle = text("My Due", 14f, MUTED, bold = true)
+        val dueAmount = text(money(0.0), 32f, INK, bold = true)
+            .apply { setPadding(0, dp(6), 0, dp(2)) }
+        val dueSub = caption("Settling this month…")
+        dueHero.addView(dueTitle)
+        dueHero.addView(dueAmount)
+        dueHero.addView(dueSub)
+        content.addView(dueHero)
+
+        val sumNote = caption("")
+        sumNote.setPadding(dp(2), 0, dp(2), dp(12))
         content.addView(sumNote)
-        content.addView(updateRow())
+        content.addView(updateCard())
 
         var data: MonthData? = null
         async("Loading…", work = {
@@ -1244,11 +1682,35 @@ class MainActivity : Activity() {
             val myBazar = d.bazarByMember[memberId] ?: 0.0
             val myCost = myMeals * d.mealRate + EXTRA_SHARE
             val balance = myBazar - myCost
-            values["meal"]?.text = mealFmt(myMeals)
-            values["rate"]?.text = money(d.mealRate)
-            values["bazar"]?.text = money(myBazar)
-            values["due"]?.text = money(max(0.0, -balance))
-            values["dueToMe"]?.text = money(max(0.0, balance))
+            mealValue.text = mealFmt(myMeals)
+            rateValue.text = money(d.mealRate)
+            bazarValue.text = money(myBazar)
+            when {
+                balance < 0 -> {
+                    dueHero.background = roundedBg(SOFT_RED, 20, 1, Color.parseColor("#F3C2BC"))
+                    dueTitle.text = "🔴  My Due — pay to mess"
+                    dueTitle.setTextColor(RED)
+                    dueAmount.text = money(-balance)
+                    dueAmount.setTextColor(RED)
+                    dueSub.text = "Due to Me: ${money(0.0)}"
+                }
+                balance > 0 -> {
+                    dueHero.background = roundedBg(SOFT_GREEN, 20, 1, Color.parseColor("#B9E4C7"))
+                    dueTitle.text = "🟢  Due to Me — mess pays you"
+                    dueTitle.setTextColor(TEAL_DARK)
+                    dueAmount.text = money(balance)
+                    dueAmount.setTextColor(TEAL_DARK)
+                    dueSub.text = "My Due: ${money(0.0)}"
+                }
+                else -> {
+                    dueHero.background = roundedBg(SOFT_PURPLE, 20, 1)
+                    dueTitle.text = "✓  Settled — nothing due"
+                    dueTitle.setTextColor(PURPLE)
+                    dueAmount.text = money(0.0)
+                    dueAmount.setTextColor(INK)
+                    dueSub.text = "My Due: ${money(0.0)}  •  Due to Me: ${money(0.0)}"
+                }
+            }
             sumNote.text =
                 "Your cost this month: ${mealFmt(myMeals)} meals × ${money(d.mealRate)} " +
                     "+ extra share ${money(EXTRA_SHARE)} = ${money(myCost)}. " +
@@ -1257,19 +1719,27 @@ class MainActivity : Activity() {
         })
     }
 
-    // ---------------- Bottom nav: grey bar, 4 white dots, green U-arc ----------------
+    // ---------------- Bottom nav: floating grey bar, dots, labels, green U-arc ----------------
 
     class BottomNavView(
         context: Context,
         private val onSelect: (Int) -> Unit
     ) : View(context) {
         var active: Int = 0
+        private val labels = listOf("My Sheet", "Dashboard", "Full Sheet", "Summary")
         private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#5929C6")
+            style = Paint.Style.STROKE
+        }
         private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = GREEN
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
+        }
+        private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
         }
 
         private fun dp(v: Int): Float = v * resources.displayMetrics.density
@@ -1280,23 +1750,33 @@ class MainActivity : Activity() {
             val h = height.toFloat()
             barPaint.shader = LinearGradient(
                 0f, 0f, 0f, h,
-                Color.parseColor("#D9D9D9"), Color.parseColor("#9E9E9E"),
+                Color.parseColor("#ECEEF4"), Color.parseColor("#C9CEDA"),
                 Shader.TileMode.CLAMP
             )
-            canvas.drawRoundRect(RectF(0f, 0f, w, h), dp(18), dp(18), barPaint)
+            canvas.drawRoundRect(RectF(0f, 0f, w, h), dp(24), dp(24), barPaint)
 
-            val cy = h / 2f - dp(6)
+            val cy = dp(24)
             for (i in 0 until 4) {
                 val cx = w * (i + 0.5f) / 4f
-                canvas.drawCircle(cx, cy, dp(13), dotPaint)
-                if (i == active) {
-                    arcPaint.strokeWidth = dp(6)
-                    val r = dp(19)
+                val isActive = i == active
+                canvas.drawCircle(cx, cy, dp(10), dotPaint)
+                if (isActive) {
+                    ringPaint.strokeWidth = dp(2)
+                    canvas.drawCircle(cx, cy, dp(10), ringPaint)
+                    arcPaint.strokeWidth = dp(5)
+                    val r = dp(16)
                     canvas.drawArc(
-                        RectF(cx - r, cy - r + dp(8), cx + r, cy + r + dp(8)),
-                        15f, 150f, false, arcPaint
+                        RectF(cx - r, cy - r + dp(7), cx + r, cy + r + dp(7)),
+                        20f, 140f, false, arcPaint
                     )
                 }
+                labelPaint.textSize = dp(10)
+                labelPaint.typeface =
+                    if (isActive) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                labelPaint.color =
+                    if (isActive) Color.parseColor("#5929C6")
+                    else Color.parseColor("#68738A")
+                canvas.drawText(labels[i], cx, h - dp(10), labelPaint)
             }
         }
 

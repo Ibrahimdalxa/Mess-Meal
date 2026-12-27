@@ -10,7 +10,7 @@ personal summary (meal rate, My Due, Due to Me). Extra cost is fixed at
 ৳3,680/month, split equally (৳408.89 per member).
 
 - Package: `com.mrs.messmeal`
-- Version: 1.1.0
+- Version: 1.5.0
 - Min Android: 8.0 (API 26)
 
 ## Build with GitHub Actions (Mr. S's flow)
@@ -27,6 +27,20 @@ personal summary (meal rate, My Due, Due to Me). Extra cost is fixed at
 6. When it finishes, download the **Mess-Meal-debug** artifact, unzip it,
    and install `app-debug.apk` on the phone (allow "install unknown apps"
    for your browser/file manager if asked).
+
+## What's new in v1.5.0
+
+- Professional UI redesign (Mr. S tested v1.1.0 and asked for it):
+  proper status-bar insets (header no longer overlaps the clock),
+  compact type scale, card system on a soft off-white background,
+  profile/settings/date/meal cards, dashboard stat cards + bazar hero,
+  styled tables with header shading and zebra rows, summary stat cards
+  with a red/green due hero, slim floating bottom nav with labels and
+  the green U-arc kept. Identity kept: purple/teal/mint/steel-blue and
+  the black square check boxes (now filled teal when checked).
+- All logic unchanged: Supabase accounts, locks, update check, math.
+- Release tag for this version: `v1.5.0` (aligns with in-app version,
+  so Check for update settles on "latest version").
 
 ## What's new in v1.1.0
 
@@ -48,10 +62,10 @@ personal summary (meal rate, My Due, Due to Me). Extra cost is fixed at
    owner's step, as before).
 2. Owner runs the one-time SQL update for this version in the Supabase
    SQL Editor (v1.1.0: `supabase-update-v1.1.sql` — date locks).
-3. Owner creates a release tag matching the app version, e.g. `v1.1.0`
-   (GitHub → Releases → Draft a new release → tag `v1.1.0` → Publish),
+3. Owner creates a release tag matching the app version, e.g. `v1.5.0`
+   (GitHub → Releases → Draft a new release → tag `v1.5.0` → Publish),
    **or** just pushes the tag. The workflow then builds the APK and
-   attaches `Mess-Meal-v1.1.0.apk` to that release automatically.
+   attaches `Mess-Meal-v1.5.0.apk` to that release automatically.
 4. Members tap **Check for update** inside the app and download/install
    the new APK over the old one. (Debug signing key is generated per
    CI build, so if install-over fails with a signature error, uninstall
