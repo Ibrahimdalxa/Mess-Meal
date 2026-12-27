@@ -92,3 +92,28 @@ personal summary (meal rate, My Due, Due to Me). Extra cost is fixed at
   navigation bar with glossy active circle; glass buttons, inputs and bazar
   sheet. Simulated frosted translucency (no backdrop blur) for minSdk 26
   safety and readability. Same v1.5.0 / versionCode 3, logic unchanged.
+
+### Liquid Glass rebuild (2026-12-28, Mr. S: "not top notch — learn from stormaref/LiquidGlassSkill")
+- Technique adapted from [stormaref/LiquidGlassSkill](https://github.com/stormaref/LiquidGlassSkill)
+  (MIT; refraction-field lineage dashersw/liquid-glass-js, MIT) — adapted to
+  native Android Kotlin, no code copied. Learned technique also saved as the
+  `liquid_glass_android` custom skill.
+- Backdrop first: uneven off-centre violet/pink/cyan/teal ambient mesh over
+  light lavender-gray, strong enough to read through panels.
+- Glass is colorless: tint white→gray at ~13% alpha (skill's ~6% raised to
+  10–18% only because Android programmatic Views have no live backdrop blur;
+  still far below the previous milky 65–78%). Colour arrives from the mesh.
+  Branded CTA/header/hero/active-nav-circle keep purple/teal tint at
+  55%→42% alpha with the rim intact.
+- Rim = three inset highlights (top white 55%, hairline white 12%, bottom
+  white 6%) + dark hairline border rgba(30,33,45,0.12) + soft shadow,
+  drawn by a custom `GlassDrawable` with diagonal specular sheen.
+- No nested glass: children of a panel paint no background/border/radius —
+  meal rows, table rows, bazar item rows and segmented tabs separate by
+  spacing/type; inputs and chips use the low-alpha chip tier; the bazar
+  dialog uses the modal frost tier (~44% white wash) for readability.
+- Honest limit: refraction is **simulated** at the rim (lens band with
+  violet→cyan fringe, corner-boost brightening, inner shadow opposite the
+  light), not live backdrop displacement — that is not safely available to
+  programmatic Views on minSdk 26, and no RenderEffect hacks are used.
+- Same v1.5.0 / versionCode 3, logic and travelling-notch nav unchanged.
