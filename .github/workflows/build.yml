@@ -4,6 +4,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -31,3 +35,21 @@ jobs:
         with:
           name: Mess-Meal-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      # On a version tag (e.g. v1.1.0), attach the APK to the GitHub
+      # Release for that tag so the in-app "Check for update" button
+      # finds and offers it. Creates the release if it does not exist yet.
+      - name: Attach APK to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk "Mess-Meal-${TAG}.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "Mess-Meal-${TAG}.apk" --clobber
+          else
+            gh release create "$TAG" "Mess-Meal-${TAG}.apk" \
+              --title "Mess Meal ${TAG}" \
+              --notes "Mess Meal ${TAG} — download the APK below and install it. Members can also update from inside the app: Check for update button."
+          fi
