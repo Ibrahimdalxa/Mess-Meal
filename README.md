@@ -181,3 +181,14 @@ personal summary (meal rate, My Due, Due to Me). Extra cost is fixed at
   assets reproduces the original TTFs byte-for-byte (SHA-256 match).
 - Same v1.5.0 / versionCode 3, logic/animation/glass unchanged.
   Previews regenerated with Tiro Bangla (labelled mocks).
+- Build failure fixed (2026-12-28): Actions run 52151688665 on the
+  Tiro commit failed at `gradle assembleDebug` with
+  `MainActivity.kt:2621:1: error: syntax error: Unclosed comment.`
+  Cause: Kotlin block comments nest, and the class KDoc contained the
+  path `assets/fonts/*.b64` — the `/*` inside opened a nested comment,
+  so the closing `*/` only closed the inner one and the rest of the
+  file was swallowed. Fix: reworded that line to "base64 assets under
+  assets/fonts" (no `/*` sequence). Reproduced and verified locally
+  with JDK 17 + Android 35 + Kotlin 2.0.21 (aapt2 link, kotlinc,
+  d8, zipalign, apksigner): APK builds, signs and contains both
+  font assets. Lesson: never write `/*` inside a Kotlin block comment.

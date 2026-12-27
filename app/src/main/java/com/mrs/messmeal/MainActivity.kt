@@ -86,7 +86,7 @@ import kotlin.math.max
  * header, cards, tables, auth, bazar dialog, nav labels, dialogs/toasts
  * where reachable; system surfaces like the date picker keep the
  * system font). Delivery: the TTFs ship as base64 text assets
- * (assets/fonts/*.b64) decoded to cacheDir on first use — the GitHub
+ * (base64 assets under assets/fonts) decoded to cacheDir on first use — the GitHub
  * push route is UTF-8 text only, so binary res/font files cannot be
  * delivered that way. Coverage verified: Latin, digits, Bengali and the taka
  * sign U+09F3 are in the font; check/arrow/emoji glyphs are not and
